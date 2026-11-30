@@ -57,3 +57,5 @@ S2 requested changes on `7112a804019d452482f8082d4b91622241865c98`. Reserve a 60
 Disposable local PostgreSQL OTP/identity schema and synthetic providers: 42/42 checks passed, including concurrent cross-purpose requests, explicit rejection, transient/uncertain email and SMS outcomes, expiry and retry, registration followed by masked login, and both existing limits. Full PostGIS-backed GitHub CI and exact-revision S2 review are still required; no staging or production traffic, SMS, deployment or migration was performed.
 
 Four local Chromium runs also passed: desktop and mobile signup/session persistence, plus the email and SMS six-code lock screens. All used a disposable database and synthetic delivery.
+
+Signup delivery errors return the remaining wait derived from the saved database deadline, and the existing screen displays it via the server message. Login keeps the same opaque response even when delivery was suppressed by the shared cooldown.

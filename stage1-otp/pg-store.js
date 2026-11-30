@@ -33,6 +33,9 @@ function checkPurpose(purpose,channel) {
   if(!PURPOSES.has(purpose) || (purpose==='signup_phone') !== (channel==='sms')) throw new OtpError('INVALID_PURPOSE');
 }
 function retrySeconds(date) { return Math.max(1,Math.ceil((new Date(date).getTime()-Date.now())/1000)); }
+function deliveryError(code,deadline) {
+  return new OtpError(code,503,+deadline>Date.now()?retrySeconds(deadline):null);
+}
 
 class PgOtpStore {
   constructor({connectionString=process.env.OTP_DATABASE_URL,hmacKey=process.env.OTP_HMAC_KEY,
@@ -126,14 +129,14 @@ class PgOtpStore {
     // One durable reservation per normalized contact and channel, regardless
     // of purpose or delivery outcome. Commit it with the challenge before I/O.
     const key=this.digest('rate:otp-send-cooldown',targetHash);
-    const {rowCount}=await client.query([
+    const {rows:[reservation]}=await client.query([
       'INSERT INTO otp_rate_buckets (bucket_key,attempts,expires_at)',
       "VALUES ($1,1,clock_timestamp()+($2::int * interval '1 second'))",
       'ON CONFLICT (bucket_key) DO UPDATE SET attempts=1,',
       "expires_at=clock_timestamp()+($2::int * interval '1 second')",
-      'WHERE otp_rate_buckets.expires_at<=clock_timestamp() RETURNING bucket_key'
+      'WHERE otp_rate_buckets.expires_at<=clock_timestamp() RETURNING expires_at'
     ].join(' '),[key,COOLDOWN_SECONDS]);
-    if(rowCount)return;
+    if(reservation)return reservation.expires_at;
     const {rows:[row]}=await client.query(
       'SELECT expires_at FROM otp_rate_buckets WHERE bucket_key=$1',[key]);
     throw new OtpError('RESEND_COOLDOWN',429,row?retrySeconds(row.expires_at):COOLDOWN_SECONDS);
@@ -155,8 +158,8 @@ class PgOtpStore {
     const id=crypto.randomUUID();
     const code=crypto.randomInt(100000,1000000).toString();
     const hashed=this.codeDigest(id,purpose,channel,targetHash,code);
-    await this.tx(async client=>{
-      await this.reserveSendCooldown(client,targetHash);
+    const deadline=await this.tx(async client=>{
+      const reservedUntil=await this.reserveSendCooldown(client,targetHash);
       const sql=[
         'INSERT INTO otp_challenges',
         '(id,purpose,channel,target_hash,code_hmac,state,expires_at,resend_at)',
@@ -172,6 +175,7 @@ class PgOtpStore {
       const r=await client.query(sql,[id,purpose,channel,targetHash,hashed,TTL_SECONDS,COOLDOWN_SECONDS]);
       if(r.rows.length!==1) throw new OtpError('RESEND_COOLDOWN',429,COOLDOWN_SECONDS);
       await this.checkOtpLock(client,targetHash);
+      return reservedUntil;
     });
     // Provider I/O must happen outside SQL locks; pending codes cannot verify.
     try {
@@ -180,11 +184,11 @@ class PgOtpStore {
     } catch(_) {
       // Fail closed without releasing either cooldown reservation.
       await this.pool.query("UPDATE otp_challenges SET state='failed',updated_at=now() WHERE id=$1 AND state='pending'",[id]);
-      throw new OtpError('DELIVERY_UNAVAILABLE',503);
+      throw deliveryError('DELIVERY_UNAVAILABLE',deadline);
     }
     const active=await this.pool.query(
       "UPDATE otp_challenges SET state='active',updated_at=now() WHERE id=$1 AND state='pending' AND expires_at>now() RETURNING id",[id]);
-    if(!active.rowCount) throw new OtpError('DELIVERY_EXPIRED',503);
+    if(!active.rowCount) throw deliveryError('DELIVERY_EXPIRED',deadline);
     return {ok:true,expiresInSeconds:TTL_SECONDS,resendAfterSeconds:COOLDOWN_SECONDS};
   }
   async issueRemote({purpose,channel,normalized,targetHash,remote}) {
@@ -192,8 +196,8 @@ class PgOtpStore {
     // Keep the last confirmed provider association, expiry and attempt count
     // during I/O. A pending row cannot issue proof. Do not supersede another
     // provider operation during its bounded request window, or a live proof.
-    const reserved=await this.tx(async client=>{
-      await this.reserveSendCooldown(client,targetHash);
+    const {current,deadline}=await this.tx(async client=>{
+      const deadline=await this.reserveSendCooldown(client,targetHash);
       const r=await client.query([
       'INSERT INTO otp_challenges (id,purpose,channel,target_hash,code_hmac,state,expires_at,resend_at,updated_at)',
       "VALUES ($1,$2,$3,$4,$5,'pending',now(),now()+($6::int * interval '1 second'),clock_timestamp())",
@@ -206,9 +210,8 @@ class PgOtpStore {
     ].join(' '),[id,purpose,channel,targetHash,this.digest('twilio-pending',id),COOLDOWN_SECONDS]);
       if(!r.rowCount)throw new OtpError('RESEND_COOLDOWN',429,COOLDOWN_SECONDS);
       await this.checkOtpLock(client,targetHash);
-      return r.rows[0];
+      return {current:r.rows[0],deadline};
     });
-    const current=reserved;
     const service=remote.service();
     const priorSid=current.code_hmac.trim().split(':')[1];
     const binding=VERIFICATION.test(priorSid)&&current.code_hmac.trim()===this.providerMarker(current.id,targetHash,service,priorSid);
@@ -222,7 +225,7 @@ class PgOtpStore {
       await this.pool.query(
         "UPDATE otp_challenges SET state=$3,updated_at=clock_timestamp() WHERE id=$1 AND updated_at=$2::timestamptz AND state IN ('pending','locked')",
         [current.id,current.generation,current.state==='locked'?'locked':'failed']);
-      throw new OtpError('DELIVERY_UNAVAILABLE',503);
+      throw deliveryError('DELIVERY_UNAVAILABLE',deadline);
     }
     const same=binding&&started.sid===priorSid;
     const nextId=same?current.id:crypto.randomUUID();
@@ -238,7 +241,7 @@ class PgOtpStore {
     ].join(' '),[current.id,current.generation,nextId,this.providerMarker(nextId,targetHash,service,started.sid),attempts,same,expires,same&&current.state==='locked']);
     const row=saved.rows[0];
     if(row?.state==='locked')throw new OtpError('OTP_LOCKED',403,COOLDOWN_SECONDS);
-    if(row?.state!=='active')throw new OtpError('DELIVERY_EXPIRED',503);
+    if(row?.state!=='active')throw deliveryError('DELIVERY_EXPIRED',deadline);
     return {ok:true,expiresInSeconds:Math.min(TTL_SECONDS,retrySeconds(row.expires_at)),resendAfterSeconds:COOLDOWN_SECONDS};
   }
   async verify({purpose,channel,target,code,ip,remote=null}) {

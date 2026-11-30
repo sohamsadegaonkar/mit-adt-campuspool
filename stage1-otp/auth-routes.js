@@ -24,7 +24,7 @@ function errorPayload(error) {
   return {success:false,error:error.code,message:
     error.code==='RATE_LIMITED'||error.code==='RESEND_COOLDOWN'
       ? 'Too many requests. '+waitMessage(error.retryAfter)
-      : (error.code==='DELIVERY_UNAVAILABLE'||error.code==='DELIVERY_EXPIRED')?'Verification delivery is unavailable. Try again later.'
+      : (error.code==='DELIVERY_UNAVAILABLE'||error.code==='DELIVERY_EXPIRED')?'Verification delivery is unavailable. '+waitMessage(error.retryAfter)
       : error.code==='INVALID_OTP'?'Incorrect verification code.'
       : error.code==='VERIFICATION_REQUIRED'?'Verify both email and phone again.'
       : error.code==='OTP_LOCKED'?'Too many incorrect attempts. '+waitMessage(error.retryAfter)

@@ -24,8 +24,9 @@ async function expireSendCooldown(store,hash) {
   await store.pool.query('UPDATE otp_rate_buckets SET expires_at=now() WHERE bucket_key=$1',
     [store.digest('rate:otp-send-cooldown',hash)]);
 }
-const isCooldown=error=>error.code==='RESEND_COOLDOWN'&&error.status===429&&
-  error.retryAfter>0&&error.retryAfter<=60;
+const hasSendWait=error=>error.retryAfter>0&&error.retryAfter<=60;
+const isCooldown=error=>error.code==='RESEND_COOLDOWN'&&error.status===429&&hasSendWait(error);
+const isDeliveryWait=error=>error.code==='DELIVERY_UNAVAILABLE'&&error.status===503&&hasSendWait(error);
 function unique(prefix) {
   return prefix+'-'+crypto.randomBytes(8).toString('hex')+'@students.mituniversity.edu.in';
 }
@@ -228,6 +229,7 @@ test('Stage 1 API contract: email signup, phone signup, registration and login',
   const email=unique('complete-flow'),phone='9123456788';
   const profiles=[];
   const emailCodes=[],smsCodes=[];
+  const failedEmail=unique('unavailable');
   const mockDb={
     getProfiles:()=>profiles,
     getProfileByEmail:identifier=>profiles.find(x=>x.email===identifier)||null,
@@ -243,7 +245,10 @@ test('Stage 1 API contract: email signup, phone signup, registration and login',
   };
   const mailProvider={
     configured:()=>true,
-    sendOtpEmail:async(target,code)=>{emailCodes.push({target,code});return {accepted:true};}
+    sendOtpEmail:async(target,code)=>{
+      if(target===failedEmail)return {accepted:false};
+      emailCodes.push({target,code});return {accepted:true};
+    }
   };
   const smsDeliveryProvider={
     isConfigured:()=>true,
@@ -261,6 +266,14 @@ test('Stage 1 API contract: email signup, phone signup, registration and login',
     assert.equal(handled,true);
     return {status,...output};
   };
+
+  const failedSend=await call('/api/auth/send-email-otp',{name:'Sample Student',email:failedEmail,phone});
+  assert.equal(failedSend.status,503);
+  assert.ok(hasSendWait(failedSend));
+  assert.match(failedSend.message,/Try again in/);
+  const earlySend=await call('/api/auth/send-email-otp',{name:'Sample Student',email:failedEmail,phone});
+  assert.equal(earlySend.status,429);
+  assert.ok(hasSendWait(earlySend));
 
   const requestEmail=await call('/api/auth/send-email-otp',{name:'Sample Student',email,phone});
   assert.equal(requestEmail.status,200);
@@ -303,6 +316,7 @@ test('Stage 1 API contract: email signup, phone signup, registration and login',
   await expireSendCooldown(store,store.targetDigest('email',email));
   const signIn=await call('/api/auth/login-request',{identifier:email});
   assert.equal(signIn.status,200);
+  assert.deepEqual(earlySignIn,signIn);
   assert.equal(emailCodes.length,2);
   const signedIn=await call('/api/auth/verify-email-otp',{email,otp:emailCodes[1].code});
   assert.equal(signedIn.status,200);
@@ -466,7 +480,7 @@ test('email rejection or uncertain delivery keeps the cooldown for either email 
   for(const deliver of [async()=>({accepted:false}),async()=>{throw Error('synthetic timeout');}]){
     const target=unique('email-failure-cooldown'),hash=a.targetDigest('email',target),d=capture();
     const f={channel:'email',target,ip:'198.51.100.125'};
-    await assert.rejects(a.issue({...f,purpose:'signup_email',deliver}),{code:'DELIVERY_UNAVAILABLE'});
+    await assert.rejects(a.issue({...f,purpose:'signup_email',deliver}),isDeliveryWait);
     await assert.rejects(b.issue({...f,purpose:'signup_email',deliver:d.deliver}),isCooldown);
     await assert.rejects(b.issue({...f,purpose:'login',deliver:d.deliver}),isCooldown);
     assert.equal(d.sent.length,0);
@@ -486,7 +500,7 @@ test('uncertain SMS send keeps the contact cooldown before another provider call
     if(++calls===1)throw Error('synthetic timeout');
     return {sid:'VE'+'f'.repeat(32),createdAt:Date.now()};
   }};
-  await assert.rejects(a.issue({...f,remote}),{code:'DELIVERY_UNAVAILABLE'});
+  await assert.rejects(a.issue({...f,remote}),isDeliveryWait);
   await assert.rejects(b.issue({...f,target:'+91 '+target,remote}),isCooldown);
   assert.equal(calls,1);
   await expireSendCooldown(a,a.targetDigest('sms',target));
