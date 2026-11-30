@@ -12,13 +12,26 @@
 
 Use the trial API for one approved handset without changing CampusPool's two-proof signup and session gate. Fail closed outside PostgreSQL staging, without configuration, for other numbers, or on ambiguous, stale or mismatched provider approval. Keep the existing MSG91 path and production gates unchanged.
 
-## Current state and implementation
+## Current state (verified vs assumed)
 
 The Console trial accepted a real test code on the approved Indian handset; that proves provider delivery only. Staging still runs the MSG91-capable baseline. This candidate starts and checks the same Twilio verification. The existing non-secret SID is stored in a tagged, HMAC-bound value in the challenge's existing `code_hmac` field; no schema change or plaintext recipient/code. The local row reserves one provider check before I/O and still must match before creating the normal single-use phone proof. A timeout or ambiguous 404 fails closed, with no automatic recheck. A resend can reuse the same provider code and cannot extend its original five-minute CampusPool window. Keep the browser's existing SMS resend wording; it does not promise a new code. The unrelated desktop and deployed environments were not touched.
 
-## Verification and handoff
+## Plan
+
+1. Keep a staging-only, one-handset provider gate and retain existing signup proofs.
+2. Test synthetic provider outcomes locally and in disposable PostgreSQL CI.
+3. Require S2 review and separate staging approval before live integrated signup.
+
+## Progress log
+
+- 2026-11-30 UTC: Console trial passed; published the isolated candidate and handed the exact code revision to S2.
+- 2026-11-30 UTC: Opened draft PR #82 for disposable CI. Eighteen local fixture and runtime configuration checks passed. No environment or deployment change from testing.
+
+## Verification
 
 - `node --test test_twilio_verify_signup.js` using injected provider responses and an in-memory query fixture: six passed. Covered staged configuration, approved handset, exact service/verification binding, one proof, two-proof signup/session, resend expiry, maximum attempts and uncertain/repeated checks. No network used by tests.
-- `node --check` on edited JavaScript and `git diff --check`: passed. A disposable PostgreSQL test is included in `test_stage1_otp.js`; it has not been run here. Do not use a live or staging DB URL for this test.
-- S2: review only the isolated revision. Before a staging deploy, require disposable PostgreSQL CI or equivalent reviewed evidence and separate approval. Then verify the protected Render environment can use the trial API credentials and service, add values privately, and complete one real integrated signup with the approved test contacts before broader testing. Secret values, OTPs, real phone numbers, and raw provider responses do not belong in Git, chat or task records.
+- `node --check` on edited JavaScript and `git diff --check`: passed. [Stage 1 disposable PostgreSQL CI](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/46500410749) passed for application revision `41a84ddf66499f6d37f57359d8a42ef358ffe0a5`, including the named Twilio challenge-binding test. Do not use a live or staging DB URL for this test.
+## Next steps
+
+- S2: review the exact head of draft PR #82. The documentation follow-up does not change application code or tests. Before a staging deploy, require disposable PostgreSQL CI or equivalent reviewed evidence and separate approval. Then verify the protected Render environment can use the trial API credentials and service, add values privately, and complete one real integrated signup with the approved test contacts before broader testing. Secret values, OTPs, real phone numbers, and raw provider responses do not belong in Git, chat or task records.
 - Private config names only: `SMS_PROVIDER=twilio_verify`, `TWILIO_VERIFY_ACCOUNT_SID`, `TWILIO_VERIFY_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`, `TWILIO_VERIFY_TRIAL_PHONE` (ten digits). The existing PostgreSQL and staging access gates still apply. Never upgrade or add paid services for this trial. If the gated staging check cannot proceed, return SMS provider mode to its prior independently verified setting only under approved staging rollback; no data rollback or migration is involved.
