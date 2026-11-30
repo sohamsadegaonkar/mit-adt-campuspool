@@ -358,3 +358,7 @@ Historical branch-only checkpoints are retained below. Private travel-intent UI 
 
 ### Bounded staging OTP follow-up (2026-11-30 UTC)
 Review the exact [Twilio staging signup candidate](tasks/2026-11-30-twilio-verify-staging-signup.md) and run disposable PostgreSQL tests. With a separate staging decision, verify one trial-API signup and session using approved contacts. Do not start broader app testing based on the Console trial alone.
+
+## PR #82 — exact-head cooldown review gate
+
+S2: review the corrected contact-wide cooldown and its disposable CI, particularly cross-purpose email, failed/uncertain sends, and the independent request and attempt limits. Do not merge or deploy while the exact revision is unapproved. After approval, reverify the baseline and staging-only rollout/rollback gates before starting live signup QA. [Task](tasks/2026-11-30-twilio-verify-staging-signup.md).

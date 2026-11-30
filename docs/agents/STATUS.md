@@ -362,3 +362,7 @@ Historical branch-only checkpoints are retained below. Private travel-intent UI 
 
 ### Isolated candidate — Twilio Verify (2026-11-30 UTC)
 S1 tested a provider-only Console trial. The separate [staging signup candidate](tasks/2026-11-30-twilio-verify-staging-signup.md) adds opt-in Verify send/check for one approved handset; fixture tests pass. The deployed staging baseline is unchanged. No integrated signup, disposable PostgreSQL result, or production readiness is established by this entry.
+
+## 2026-11-30 UTC — PR #82 cooldown correction (unmerged)
+
+- OTP resend now uses one 60-second reservation per normalized contact/channel across signup and login, retained after delivery failures. The four-request budget and six-attempt lock are unchanged. Local disposable PostgreSQL OTP/identity suites: 42/42 passed; exact-head full CI and independent review are pending. No service or database environment changed. [Task](tasks/2026-11-30-twilio-verify-staging-signup.md).

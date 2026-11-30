@@ -122,6 +122,22 @@ class PgOtpStore {
     // versioned value and bind it to this row/service. Local HMACs are hex only.
     return 'tv1:'+sid+':'+this.digest('twilio-verify',[id,targetHash,service,sid].join(':')).slice(0,24);
   }
+  async reserveSendCooldown(client,targetHash) {
+    // One durable reservation per normalized contact and channel, regardless
+    // of purpose or delivery outcome. Commit it with the challenge before I/O.
+    const key=this.digest('rate:otp-send-cooldown',targetHash);
+    const {rowCount}=await client.query([
+      'INSERT INTO otp_rate_buckets (bucket_key,attempts,expires_at)',
+      "VALUES ($1,1,clock_timestamp()+($2::int * interval '1 second'))",
+      'ON CONFLICT (bucket_key) DO UPDATE SET attempts=1,',
+      "expires_at=clock_timestamp()+($2::int * interval '1 second')",
+      'WHERE otp_rate_buckets.expires_at<=clock_timestamp() RETURNING bucket_key'
+    ].join(' '),[key,COOLDOWN_SECONDS]);
+    if(rowCount)return;
+    const {rows:[row]}=await client.query(
+      'SELECT expires_at FROM otp_rate_buckets WHERE bucket_key=$1',[key]);
+    throw new OtpError('RESEND_COOLDOWN',429,row?retrySeconds(row.expires_at):COOLDOWN_SECONDS);
+  }
   async issue({purpose,channel,target,ip,deliver,remote=null}) {
     checkPurpose(purpose,channel);
     const normalized=normalize(channel,target);
@@ -140,6 +156,7 @@ class PgOtpStore {
     const code=crypto.randomInt(100000,1000000).toString();
     const hashed=this.codeDigest(id,purpose,channel,targetHash,code);
     await this.tx(async client=>{
+      await this.reserveSendCooldown(client,targetHash);
       const sql=[
         'INSERT INTO otp_challenges',
         '(id,purpose,channel,target_hash,code_hmac,state,expires_at,resend_at)',
@@ -161,8 +178,8 @@ class PgOtpStore {
       const result=await deliver({target:normalized,code,purpose,channel});
       if(!result?.accepted)throw Error('PROVIDER_REJECTED');
     } catch(_) {
-      // Preserve existing local-provider behavior on a failed delivery.
-      await this.pool.query("UPDATE otp_challenges SET state='failed',resend_at=now(),updated_at=now() WHERE id=$1 AND state='pending'",[id]);
+      // Fail closed without releasing either cooldown reservation.
+      await this.pool.query("UPDATE otp_challenges SET state='failed',updated_at=now() WHERE id=$1 AND state='pending'",[id]);
       throw new OtpError('DELIVERY_UNAVAILABLE',503);
     }
     const active=await this.pool.query(
@@ -176,6 +193,7 @@ class PgOtpStore {
     // during I/O. A pending row cannot issue proof. Do not supersede another
     // provider operation during its bounded request window, or a live proof.
     const reserved=await this.tx(async client=>{
+      await this.reserveSendCooldown(client,targetHash);
       const r=await client.query([
       'INSERT INTO otp_challenges (id,purpose,channel,target_hash,code_hmac,state,expires_at,resend_at,updated_at)',
       "VALUES ($1,$2,$3,$4,$5,'pending',now(),now()+($6::int * interval '1 second'),clock_timestamp())",
