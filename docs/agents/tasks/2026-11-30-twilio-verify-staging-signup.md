@@ -59,3 +59,5 @@ Disposable local PostgreSQL OTP/identity schema and synthetic providers: 42/42 c
 Four local Chromium runs also passed: desktop and mobile signup/session persistence, plus the email and SMS six-code lock screens. All used a disposable database and synthetic delivery.
 
 Signup delivery errors return the remaining wait derived from the saved database deadline, and the existing screen displays it via the server message. Login keeps the same opaque response even when delivery was suppressed by the shared cooldown.
+
+The earlier GitHub integration run exposed a stale session-test expectation: login immediately after signup does not send a second code during the shared wait. The disposable PostgreSQL identity fixture now asserts that response and advances only its own cooldown bucket before validating a fresh login and session revocation. The targeted identity suite passed locally. Full exact-head CI is required again.
