@@ -50,14 +50,15 @@ test('Stage 1 PostgreSQL OTP lifecycle', {skip:!connectionString?'OTP_DATABASE_U
       code:d.sent[0].code,ip:'203.0.113.11'}),e=>e.code==='OTP_ALREADY_USED');
   });
 
-  await t.test('wrong attempts persist and lock after five tries',async()=>{
+  await t.test('six wrong email codes trigger the timed lock and block new sends',async()=>{
     const target=unique('wrong'),d=capture();
     await store.issue({purpose:'login',channel:'email',target,ip:'203.0.113.12',deliver:d.deliver});
     let wrong='000000';if(d.sent[0].code===wrong)wrong='999999';
-    for(let i=1;i<=5;i++){
+    for(let i=1;i<=6;i++){
       const result=await store.verify({purpose:'login',channel:'email',target,code:wrong,ip:'203.0.113.12'});
       assert.equal(result.ok,false);
-      assert.equal(result.attemptsRemaining,5-i);
+      assert.equal(result.attemptsRemaining,6-i);
+      if(i===6)assert.ok(result.retryAfter>=599);
     }
     await assert.rejects(store.verify({purpose:'login',channel:'email',target,
       code:d.sent[0].code,ip:'203.0.113.12'}),e=>e.code==='OTP_LOCKED');
@@ -65,6 +66,13 @@ test('Stage 1 PostgreSQL OTP lifecycle', {skip:!connectionString?'OTP_DATABASE_U
       [store.targetDigest('email',target)]);
     assert.equal(row.rows[0].attempt_count,5);
     assert.equal(row.rows[0].state,'locked');
+    const lockKey=store.guessKey(store.targetDigest('email',target));
+    await assert.rejects(store.issue({purpose:'login',channel:'email',target,ip:'203.0.113.12',deliver:d.deliver}),{code:'OTP_LOCKED'});
+    assert.equal(d.sent.length,1);
+    await store.pool.query("UPDATE otp_rate_buckets SET expires_at=now() WHERE bucket_key=$1",[lockKey]);
+    await store.pool.query("UPDATE otp_challenges SET resend_at=now() WHERE target_hash=$1",[store.targetDigest('email',target)]);
+    await store.issue({purpose:'login',channel:'email',target,ip:'203.0.113.12',deliver:d.deliver});
+    assert.equal((await store.verify({purpose:'login',channel:'email',target,ip:'203.0.113.12',code:d.sent.at(-1).code})).ok,true);
   });
 
   await t.test('simultaneous resend permits only one provider delivery',async()=>{
@@ -367,13 +375,16 @@ test('Twilio uncertain resend does not reset a locked challenge in disposable Po
   const allowResend=async()=>store.pool.query('UPDATE otp_challenges SET resend_at=now() WHERE target_hash=$1',[hash]);
   try{
     await store.issue(fixture);
-    for(let n=0;n<5;n++)await store.verify({...fixture,code:'123456'});
+    for(let n=0;n<6;n++)await store.verify({...fixture,code:'123456'});
     const old=await read(); assert.equal(old.state,'locked');
-    await allowResend();uncertain=true;
+    await allowResend();
+    await assert.rejects(store.issue(fixture),{code:'OTP_LOCKED'});
+    await store.pool.query('UPDATE otp_rate_buckets SET expires_at=now() WHERE bucket_key=$1',[store.guessKey(hash)]);
+    uncertain=true;
     await assert.rejects(store.issue(fixture),{code:'DELIVERY_UNAVAILABLE'});
     assert.deepEqual(await read(),old);
     await assert.rejects(store.verify({...fixture,code:'123456'}),{code:'OTP_LOCKED'});
-    assert.equal(checks,5);
+    assert.equal(checks,6);
     await allowResend();uncertain=false;
     await assert.rejects(store.issue(fixture),{code:'OTP_LOCKED'});
     assert.deepEqual(await read(),old);
@@ -384,4 +395,35 @@ test('Twilio uncertain resend does not reset a locked challenge in disposable Po
   }finally{
     await store.pool.query('DELETE FROM otp_challenges WHERE target_hash=$1',[hash]);
   }
+});
+
+test('email and phone enforce a 60-second gap and four sends per ten-minute window', {skip:!connectionString?'OTP_DATABASE_URL test database required':false},async t=>{
+  const store=await makeStore();
+  t.after(()=>store.close());
+  for(const [channel,target,purpose] of [['email',unique('resend-budget'),'signup_email'],['sms','6'+crypto.randomInt(100000000,1000000000),'signup_phone']]){
+    const hash=store.targetDigest(channel,target),d=capture();
+    const input={channel,target,purpose,ip:'198.51.100.122',deliver:d.deliver};
+    assert.equal((await store.issue(input)).resendAfterSeconds,60);
+    await assert.rejects(store.issue(input),{code:'RESEND_COOLDOWN',retryAfter:60});
+    for(let i=0;i<2;i++){
+      await store.pool.query('UPDATE otp_challenges SET resend_at=now() WHERE target_hash=$1',[hash]);
+      await store.issue(input);
+    }
+    await store.pool.query('UPDATE otp_challenges SET resend_at=now() WHERE target_hash=$1',[hash]);
+    await assert.rejects(store.issue(input),{code:'RATE_LIMITED'});
+    assert.equal(d.sent.length,3,'rejected early resend also counts against the shared abuse budget');
+  }
+});
+
+test('new email code preserves earlier guesses and the correct sixth code can still succeed', {skip:!connectionString?'OTP_DATABASE_URL test database required':false},async t=>{
+  const store=await makeStore();t.after(()=>store.close());
+  const target=unique('carry-guess'),d=capture();
+  const f={purpose:'signup_email',channel:'email',target,ip:'198.51.100.123'};
+  await store.issue({...f,deliver:d.deliver});
+  const miss=await store.verify({...f,code:d.sent[0].code==='000000'?'999999':'000000'});
+  assert.equal(miss.attemptsRemaining,5);
+  await store.pool.query('UPDATE otp_challenges SET resend_at=now() WHERE target_hash=$1',[store.targetDigest('email',target)]);
+  await store.issue({...f,deliver:d.deliver});
+  for(let i=0;i<4;i++)assert.equal((await store.verify({...f,code:d.sent[1].code==='000000'?'999999':'000000'})).attemptsRemaining,4-i);
+  assert.equal((await store.verify({...f,code:d.sent[1].code})).ok,true);
 });

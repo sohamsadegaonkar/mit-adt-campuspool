@@ -36,26 +36,38 @@ function providerFixture() {
 }
 
 function repoFixture(provider) {
-  let row=null;let locked=false;let generation=0; let session=false; let emailHash=null;const rates=[];
+  let row=null;let locked=false;let generation=0; let session=false; let emailHash=null;const rates=[]; const guesses=new Map();
   const query=async(sql,args=[])=>{
     const res=(rows=[])=>({rows,rowCount:rows.length});
-    if(sql.startsWith('INSERT INTO otp_rate_buckets')){rates.push(args[0]);return res([{attempts:1}]);}
+    if(sql.startsWith('SELECT expires_at FROM otp_rate_buckets')){
+      const g=guesses.get(args[0]);return res(g&&g.attempts>=args[1]&&g.expires_at>Date.now()?[g]:[]);
+    }
+    if(sql.startsWith('DELETE FROM otp_rate_buckets')){guesses.delete(args[0]);return res();}
+    if(sql.startsWith('INSERT INTO otp_rate_buckets')){
+      rates.push(args[0]);
+      if(!sql.includes('WHERE otp_rate_buckets.expires_at'))return res([{attempts:1}]);
+      const prev=guesses.get(args[0]);const inWindow=prev&&prev.expires_at>Date.now();
+      if(inWindow&&prev.attempts>=args[2])return res();
+      const attempts=inWindow?prev.attempts+1:1;
+      const g={attempts,expires_at:!inWindow||attempts>=args[2]?new Date(Date.now()+args[1]*1000):prev.expires_at};
+      guesses.set(args[0],g);return res([g]);
+    }
     if(sql.startsWith('SELECT id,code_hmac'))return res(row&&row.target_hash===args[2]?[{...row}]:[]);
     if(sql.startsWith('INSERT INTO otp_challenges')){
       if(row?.resend_at>Date.now()||row?.state==='pending'&&row.leaseAt>Date.now()-12000)return res();
       if(!row)row={id:args[0],target_hash:args[3],code_hmac:args[4],attempt_count:0,expires_at:new Date()};
-      row.state='pending';row.leaseAt=Date.now();row.generation=String(++generation);row.resend_at=new Date(Date.now()+1000*args[5]);
+      row.state=row.state==='locked'?'locked':'pending';row.leaseAt=Date.now();row.generation=String(++generation);row.resend_at=new Date(Date.now()+1000*args[5]);
       return res([{...row}]);
     }
     if(sql.startsWith('UPDATE otp_challenges SET id=$3')){
-      if(!row||row.id!==args[0]||row.generation!==args[1]||row.state!=='pending')return res();
+      if(!row||row.id!==args[0]||row.generation!==args[1]||!['pending','locked'].includes(row.state))return res();
       row.id=args[2];row.code_hmac=args[3];row.attempt_count=args[4];
       row.expires_at=args[5]?new Date(Math.min(row.expires_at,args[6])):args[6];
-      row.state=args[4]>=args[7]?'locked':row.expires_at>Date.now()?'active':'failed';
+      row.state=args[7]?'locked':row.expires_at>Date.now()?'active':'failed';
       return res([{...row}]);
     }
-    if(sql.includes("state='pending',attempt_count=attempt_count+1")){
-      row.state='pending';row.attempt_count++;row.leaseAt=Date.now();row.generation=String(++generation);return res([{...row}]);
+    if(sql.includes("state='pending',attempt_count=$2")){
+      row.state='pending';row.attempt_count=args[1];row.leaseAt=Date.now();row.generation=String(++generation);return res([{...row}]);
     }
     if(sql.startsWith('SELECT id FROM otp_challenges WHERE id='))return res(
       row?.id===args[0]&&row.state==='pending'&&row.code_hmac===args[1]&&row.generation===args[2]&&row.expires_at>Date.now()?[row]:[]);
@@ -88,7 +100,7 @@ function repoFixture(provider) {
       phoneVerificationProvider:provider.remote,setPostgresCookie:()=>{session=true;return true;}});
     return {status,data};
   }
-  return {act,rates,release:()=>{row.resend_at=new Date(0);},row:()=>row,
+  return {act,rates,expireGuesses:()=>{for(const g of guesses.values())g.expires_at=new Date(0);},release:()=>{row.resend_at=new Date(0);},row:()=>row,
     setEmailProof:proof=>emailHash=require('node:crypto').createHash('sha256').update(proof).digest('hex'),
     session:()=>session,locked:()=>locked};
 }
@@ -164,13 +176,13 @@ test('another check cannot run while an exact attempt is in flight',async()=>{
   assert.equal((await pending).status,200);
   assert.equal(p.calls.length,2);
 });
-test('wrong provider code is counted and the fifth attempt locks',async()=>{
+test('wrong provider code is counted and the sixth attempt locks',async()=>{
   const p=providerFixture(),f=repoFixture(p);await send(f);
   p.setCheck(()=>reply(payload()));
-  for(let i=0;i<4;i++)assert.equal((await verify(f)).data.error,'INVALID_OTP');
+  for(let i=0;i<5;i++)assert.equal((await verify(f)).data.error,'INVALID_OTP');
+  const lock=await verify(f); assert.equal(lock.status,403);assert.ok(lock.data.retryAfter>=599);
   assert.equal((await verify(f)).status,403);
-  assert.equal((await verify(f)).status,403);
-  assert.equal(p.calls.length,6);
+  assert.equal(p.calls.length,7);
 });
 
 
@@ -197,9 +209,10 @@ test('uncertain resend preserves the binding and attempts, and disables verifica
 test('locked binding persists through uncertain and confirmed same-SID sends; only different SID resets',async()=>{
   const p=providerFixture(),f=repoFixture(p);await send(f);
   p.setCheck(()=>reply(payload()));
-  for(let i=0;i<5;i++)await verify(f);
+  for(let i=0;i<6;i++)await verify(f);
   const prior={...f.row()};
-  f.release();p.setStart(()=>{throw Error('response lost');});
+  f.release();assert.equal((await send(f)).status,403);assert.equal(p.calls.length,7);
+  f.expireGuesses();p.setStart(()=>{throw Error('response lost');});
   assert.equal((await send(f)).status,503);
   assert.equal(f.row().state,'locked');
   assert.equal(f.row().code_hmac,prior.code_hmac);
@@ -214,4 +227,17 @@ test('locked binding persists through uncertain and confirmed same-SID sends; on
   assert.equal((await send(f)).status,200);
   assert.equal(f.row().attempt_count,0);
   assert.notEqual(f.row().code_hmac,prior.code_hmac);
+});
+
+
+test('a different confirmed SID does not reset the shared six-attempt budget',async()=>{
+  const p=providerFixture(),f=repoFixture(p);await send(f);
+  p.setCheck(()=>reply(payload()));
+  for(let i=0;i<4;i++)assert.equal((await verify(f)).data.error,'INVALID_OTP');
+  f.release();
+  const newer='VE'+'e'.repeat(32);p.setSid(newer);p.setCheck(()=>reply(payload({sid:newer})));
+  assert.equal((await send(f)).status,200);
+  assert.equal((await verify(f)).data.attemptsRemaining,1);
+  assert.equal((await verify(f)).status,403);
+  assert.equal((await send(f)).status,403);
 });
