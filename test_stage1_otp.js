@@ -318,3 +318,36 @@ test('PostgreSQL identity lookup never maps email-local phone digits to another 
   assert.equal(queries.length,3);
   assert.deepEqual(queries[2].params,['student@mituniversity.edu.in']);
 });
+
+test('Twilio Verify exact challenge binding in disposable PostgreSQL', {skip:!connectionString?'OTP_DATABASE_URL test database required':false},async t=>{
+  const store=await makeStore();
+  t.after(()=>store.close());
+  const phone='6'+crypto.randomInt(100000000,1000000000);
+  const sid='VE'+crypto.randomBytes(16).toString('hex');
+  const createdAt=Date.now()-1000;
+  const fixture={purpose:'signup_phone',channel:'sms',target:phone,ip:'203.0.113.95'};
+  let status='invalid',checks=0;
+  const remote={service:()=>'VA'+'e'.repeat(32),start:async()=>({sid,createdAt}),
+    check:async (target,exactSid)=>{assert.equal(target,phone);assert.equal(exactSid,sid);checks++;return status;}};
+  const hash=store.targetDigest('sms',phone);
+  const read=async()=> (await store.pool.query("SELECT id,state,attempt_count,proof_hash,expires_at FROM otp_challenges WHERE purpose='signup_phone' AND channel='sms' AND target_hash=$1",[hash])).rows[0];
+  try{
+    const issued=await store.issue({...fixture,remote});
+    assert.ok(issued.expiresInSeconds<=300);
+    assert.equal((await store.verify({...fixture,remote,code:'123456'})).error,'INVALID_OTP');
+    const prev=await read();
+    await store.pool.query('UPDATE otp_challenges SET resend_at=now() WHERE id=$1',[prev.id]);
+    await store.issue({...fixture,remote});
+    const current=await read();
+    assert.equal(current.attempt_count,1);
+    assert.equal(+current.expires_at,+prev.expires_at);
+    status='approved';
+    const proof=await store.verify({...fixture,remote,code:'123456'});
+    assert.match(proof.proof,/^[A-Za-z0-9_-]{43}$/);
+    assert.equal((await read()).state,'verified');
+    await assert.rejects(store.verify({...fixture,remote,code:'123456'}),{code:'OTP_ALREADY_USED'});
+    assert.equal(checks,2);
+  }finally{
+    await store.pool.query("DELETE FROM otp_challenges WHERE purpose='signup_phone' AND channel='sms' AND target_hash=$1",[hash]);
+  }
+});

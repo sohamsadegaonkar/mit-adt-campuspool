@@ -96,3 +96,6 @@
 - **Problem:** long prediction lists could be buried by Android IME; per-instance Places budget previously clamped values below 20 up to 20, preventing cautious one-request QA.
 - **Choice:** cap/scroll suggestion items while keeping attribution visible; support keyboard Search selection and 80-character input maximum. Parse the daily cap strictly (1–1000) only when opt-in feature is enabled; reject invalid limits rather than silently raising them.
 - **Caveat:** local shared rate limiter is not a Google Cloud billing cap; external quotas/alerts and provider terms/privacy reviews remain mandatory. No live testing or credential changes. [Task](tasks/2026-11-04-flutter-places-mobile-qa.md).
+
+### Candidate decision — delegated staging SMS verification (2026-11-30 UTC)
+Use Twilio Verify's send/check pair rather than a send-only adapter: the trial issues the code and CampusPool must not treat a send as proof. Use the existing challenge row with a tagged, integrity-bound verification reference; unambiguous, exact approval is required. Retain the MSG91 baseline, protect staging with an explicit single-recipient guard, and leave all deployment settings unchanged pending review. See [task notes](tasks/2026-11-30-twilio-verify-staging-signup.md).

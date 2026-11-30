@@ -4,6 +4,7 @@
 const {OtpError,normalize} = require('./pg-store');
 const emailProvider=require('./email-provider');
 const smsProvider=require('../sms-provider');
+const twilioVerify=require('./twilio-verify').createVerifyProvider();
 
 const paths=new Set([
   '/api/auth/login-request','/api/auth/send-email-otp',
@@ -31,12 +32,13 @@ function resultOrError(out,sendJson) {
   if(out.ok)return false;
   const status=out.error==='OTP_LOCKED'?403:400;
   sendJson(status,{success:false,error:out.error,attemptsRemaining:out.attemptsRemaining,
-    message:out.error==='OTP_LOCKED'?'Too many attempts. Request a new code.':'Incorrect verification code.'});
+    message:out.error==='OTP_LOCKED'?'Too many attempts. Request a new code.':
+      out.error==='OTP_UNAVAILABLE'?'This code could not be verified. Request another SMS and try again.':'Incorrect verification code.'});
   return true;
 }
 
 async function handlePgAuth({pathname,method,parseBody,sendJson,db,setSessionCookie,getClientIp,store,
-  mailProvider=emailProvider,smsDeliveryProvider=smsProvider,identity=null,setPostgresCookie=null}) {
+  mailProvider=emailProvider,smsDeliveryProvider=smsProvider,phoneVerificationProvider=twilioVerify,identity=null,setPostgresCookie=null}) {
   if(method!=='POST'||!paths.has(pathname))return false;
   try {
     if(pathname==='/api/auth/login-request') {
@@ -145,19 +147,27 @@ async function handlePgAuth({pathname,method,parseBody,sendJson,db,setSessionCoo
           message:'This phone number is already registered.'});
         return true;
       }
-      if(!smsDeliveryProvider.isConfigured())throw new OtpError('SMS_PROVIDER_NOT_CONFIGURED',503);
-      const issued=await store.issue({
-        purpose:'signup_phone',channel:'sms',target:phone,ip:getClientIp(),
-        deliver:({target,code})=>smsDeliveryProvider.sendOtpSms(target,code)
-      });
+      const provider=phoneVerificationProvider;
+      let issued;
+      if(provider.selected()){
+        if(!provider.allowed(phone))throw new OtpError('DELIVERY_UNAVAILABLE',503);
+        issued=await store.issue({purpose:'signup_phone',channel:'sms',target:phone,ip:getClientIp(),remote:provider});
+      }else{
+        if(!smsDeliveryProvider.isConfigured())throw new OtpError('SMS_PROVIDER_NOT_CONFIGURED',503);
+        issued=await store.issue({purpose:'signup_phone',channel:'sms',target:phone,ip:getClientIp(),
+          deliver:({target,code})=>smsDeliveryProvider.sendOtpSms(target,code)});
+      }
       sendJson(200,{success:true,expiresInSeconds:issued.expiresInSeconds,
         message:'SMS code accepted by provider for delivery.'});
       return true;
     }
     if(pathname==='/api/auth/verify-phone-otp') {
       const body=await parseBody(),phone=normalize('sms',body.phone);
+      const provider=phoneVerificationProvider;
+      const remote=provider.selected()?provider:null;
+      if(remote&&!remote.allowed(phone))throw new OtpError('DELIVERY_UNAVAILABLE',503);
       const out=await store.verify({
-        purpose:'signup_phone',channel:'sms',target:phone,code:body.otp,ip:getClientIp()
+        purpose:'signup_phone',channel:'sms',target:phone,code:body.otp,ip:getClientIp(),remote
       });
       if(resultOrError(out,sendJson))return true;
       sendJson(200,{success:true,phoneToken:out.proof,message:'Phone number verified.'});

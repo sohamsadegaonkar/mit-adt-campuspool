@@ -1,0 +1,24 @@
+# Task: Twilio Verify on isolated CampusPool staging
+
+- **Task ID / file:** `2026-11-30-twilio-verify-staging-signup`
+- **Status:** in review; isolated source only
+- **Agent / owner:** S1; reviewer S2
+- **Last updated:** 2026-11-30 UTC
+- **Baseline:** `main@cc1602cd4673760dab7dd46a07e3089b752cdd5d`; ordinary PostgreSQL signup
+- **Scope:** opt-in trial send and check, existing OTP store/routes, readiness check, tests. No resume migration, other registration candidate, production, deployment or real sends from code.
+- **Dependencies:** authorized trial account, trial Verify service, approved Indian handset and separate staging approval. [Task record](https://app.notion.com/p/424ca5237af581fba927c8eb14c59351).
+
+## Goal and acceptance criteria
+
+Use the trial API for one approved handset without changing CampusPool's two-proof signup and session gate. Fail closed outside PostgreSQL staging, without configuration, for other numbers, or on ambiguous, stale or mismatched provider approval. Keep the existing MSG91 path and production gates unchanged.
+
+## Current state and implementation
+
+The Console trial accepted a real test code on the approved Indian handset; that proves provider delivery only. Staging still runs the MSG91-capable baseline. This candidate starts and checks the same Twilio verification. The existing non-secret SID is stored in a tagged, HMAC-bound value in the challenge's existing `code_hmac` field; no schema change or plaintext recipient/code. The local row reserves one provider check before I/O and still must match before creating the normal single-use phone proof. A timeout or ambiguous 404 fails closed, with no automatic recheck. A resend can reuse the same provider code and cannot extend its original five-minute CampusPool window. Keep the browser's existing SMS resend wording; it does not promise a new code. The unrelated desktop and deployed environments were not touched.
+
+## Verification and handoff
+
+- `node --test test_twilio_verify_signup.js` using injected provider responses and an in-memory query fixture: six passed. Covered staged configuration, approved handset, exact service/verification binding, one proof, two-proof signup/session, resend expiry, maximum attempts and uncertain/repeated checks. No network used by tests.
+- `node --check` on edited JavaScript and `git diff --check`: passed. A disposable PostgreSQL test is included in `test_stage1_otp.js`; it has not been run here. Do not use a live or staging DB URL for this test.
+- S2: review only the isolated revision. Before a staging deploy, require disposable PostgreSQL CI or equivalent reviewed evidence and separate approval. Then verify the protected Render environment can use the trial API credentials and service, add values privately, and complete one real integrated signup with the approved test contacts before broader testing. Secret values, OTPs, real phone numbers, and raw provider responses do not belong in Git, chat or task records.
+- Private config names only: `SMS_PROVIDER=twilio_verify`, `TWILIO_VERIFY_ACCOUNT_SID`, `TWILIO_VERIFY_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`, `TWILIO_VERIFY_TRIAL_PHONE` (ten digits). The existing PostgreSQL and staging access gates still apply. Never upgrade or add paid services for this trial. If the gated staging check cannot proceed, return SMS provider mode to its prior independently verified setting only under approved staging rollback; no data rollback or migration is involved.
