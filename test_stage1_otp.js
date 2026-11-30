@@ -351,3 +351,37 @@ test('Twilio Verify exact challenge binding in disposable PostgreSQL', {skip:!co
     await store.pool.query("DELETE FROM otp_challenges WHERE purpose='signup_phone' AND channel='sms' AND target_hash=$1",[hash]);
   }
 });
+
+test('Twilio uncertain resend does not reset a locked challenge in disposable PostgreSQL', {skip:!connectionString?'OTP_DATABASE_URL test database required':false},async t=>{
+  const store=await makeStore();
+  t.after(()=>store.close());
+  const phone='6'+crypto.randomInt(100000000,1000000000);
+  let sid='VE'+crypto.randomBytes(16).toString('hex'), createdAt=Date.now()-1000, uncertain=false;
+  let checks=0;
+  const remote={service:()=>'VA'+'e'.repeat(32),
+    start:async()=>{if(uncertain)throw Error('Synthetic timeout');return {sid,createdAt};},
+    check:async()=>{checks++;return 'invalid';}};
+  const fixture={purpose:'signup_phone',channel:'sms',target:phone,ip:'203.0.113.96',remote};
+  const hash=store.targetDigest('sms',phone);
+  const read=async()=> (await store.pool.query('SELECT id,code_hmac,state,attempt_count,expires_at FROM otp_challenges WHERE target_hash=$1',[hash])).rows[0];
+  const allowResend=async()=>store.pool.query('UPDATE otp_challenges SET resend_at=now() WHERE target_hash=$1',[hash]);
+  try{
+    await store.issue(fixture);
+    for(let n=0;n<5;n++)await store.verify({...fixture,code:'123456'});
+    const old=await read(); assert.equal(old.state,'locked');
+    await allowResend();uncertain=true;
+    await assert.rejects(store.issue(fixture),{code:'DELIVERY_UNAVAILABLE'});
+    assert.deepEqual(await read(),old);
+    await assert.rejects(store.verify({...fixture,code:'123456'}),{code:'OTP_LOCKED'});
+    assert.equal(checks,5);
+    await allowResend();uncertain=false;
+    await assert.rejects(store.issue(fixture),{code:'OTP_LOCKED'});
+    assert.deepEqual(await read(),old);
+    await allowResend();
+    sid='VE'+crypto.randomBytes(16).toString('hex');createdAt=Date.now();
+    assert.equal((await store.issue(fixture)).ok,true);
+    const fresh=await read();assert.equal(fresh.attempt_count,0);assert.equal(fresh.state,'active');assert.notEqual(fresh.id,old.id);
+  }finally{
+    await store.pool.query('DELETE FROM otp_challenges WHERE target_hash=$1',[hash]);
+  }
+});

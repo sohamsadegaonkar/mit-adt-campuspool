@@ -35,3 +35,11 @@ The Console trial accepted a real test code on the approved Indian handset; that
 
 - S2: review the exact head of draft PR #82. The documentation follow-up does not change application code or tests. Before a staging deploy, require disposable PostgreSQL CI or equivalent reviewed evidence and separate approval. Then verify the protected Render environment can use the trial API credentials and service, add values privately, and complete one real integrated signup with the approved test contacts before broader testing. Secret values, OTPs, real phone numbers, and raw provider responses do not belong in Git, chat or task records.
 - Private config names only: `SMS_PROVIDER=twilio_verify`, `TWILIO_VERIFY_ACCOUNT_SID`, `TWILIO_VERIFY_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`, `TWILIO_VERIFY_TRIAL_PHONE` (ten digits). The existing PostgreSQL and staging access gates still apply. Never upgrade or add paid services for this trial. If the gated staging check cannot proceed, return SMS provider mode to its prior independently verified setting only under approved staging rollback; no data rollback or migration is involved.
+
+### Revision after independent review
+
+S2 requested a correction on `ff134f7ad76049f148e8f7b98cff7f7263e18593`. An uncertain send now preserves the last confirmed binding, deadline and attempt count, including a lock. Verification is off until an exact provider response confirms the pending state. A same-SID response cannot refresh the deadline or reset attempts, and a locked result returns an error, not send success. A confirmed different SID resets the local challenge. Send/check finalization checks a database generation to prevent stale callbacks from replacing a newer operation. No schema or provider configuration change.
+
+Added two synthetic route regressions and a disposable PostgreSQL regression. Twenty local fixture/config checks passed. Refreshed exact-head GitHub CI and S2 review are required before staging. No deployment, provider switch, real send or database outside disposable test scope.
+
+Both Chromium viewport tests repeated successfully on the revised source using the pinned app page, disposable local PostgreSQL and synthetic delivery; partial verification and a wrong phone code created no account/session, and successful signup created one session that survived reload.

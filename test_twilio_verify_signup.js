@@ -26,37 +26,42 @@ const reply=(p,status=200)=>({ok:status>=200&&status<300,status,json:async()=>p}
 
 function providerFixture() {
   const calls=[];
-  let createdAt=Date.now()-1000, checkResponse=()=>reply(payload({status:'approved'}));
+  let createdAt=Date.now()-1000, sid=SID, startResponse=null, checkResponse=()=>reply(payload({sid,status:'approved'}));
   const remote=createVerifyProvider({env,fetchImpl:async (url,opts)=>{
     calls.push({url,opts});
-    if(url.endsWith('/Verifications'))return reply(payload({date_created:new Date(createdAt).toISOString()}));
+    if(url.endsWith('/Verifications'))return startResponse?startResponse():reply(payload({sid,date_created:new Date(createdAt).toISOString()}));
     return checkResponse();
   }});
-  return {remote,calls,setCheck:f=>checkResponse=f,setCreatedAt:t=>createdAt=t};
+  return {remote,calls,setCheck:f=>checkResponse=f,setCreatedAt:t=>createdAt=t,setSid:v=>sid=v,setStart:f=>startResponse=f};
 }
 
 function repoFixture(provider) {
-  let row=null;let locked=false; let session=false; let emailHash=null;const rates=[];
+  let row=null;let locked=false;let generation=0; let session=false; let emailHash=null;const rates=[];
   const query=async(sql,args=[])=>{
     const res=(rows=[])=>({rows,rowCount:rows.length});
     if(sql.startsWith('INSERT INTO otp_rate_buckets')){rates.push(args[0]);return res([{attempts:1}]);}
     if(sql.startsWith('SELECT id,code_hmac'))return res(row&&row.target_hash===args[2]?[{...row}]:[]);
     if(sql.startsWith('INSERT INTO otp_challenges')){
-      if(row?.resend_at>Date.now())return res();
-      row={id:args[0],target_hash:args[3],code_hmac:args[4],state:'pending',attempt_count:0,
-        expires_at:new Date(Date.now()+1000*args[5]),resend_at:new Date(Date.now()+1000*args[6])};
-      return res([row]);
+      if(row?.resend_at>Date.now()||row?.state==='pending'&&row.leaseAt>Date.now()-12000)return res();
+      if(!row)row={id:args[0],target_hash:args[3],code_hmac:args[4],attempt_count:0,expires_at:new Date()};
+      row.state='pending';row.leaseAt=Date.now();row.generation=String(++generation);row.resend_at=new Date(Date.now()+1000*args[5]);
+      return res([{...row}]);
     }
-    if(sql.includes('LEAST(expires_at')){
-      if(!row||row.id!==args[0]||row.state!=='pending'||args[3]<=Date.now())return res();
-      row.code_hmac=args[1];row.attempt_count=args[2];row.state=args[2]>=args[4]?'locked':'active';
-      row.expires_at=new Date(Math.min(row.expires_at,args[3]));return res([row]);
+    if(sql.startsWith('UPDATE otp_challenges SET id=$3')){
+      if(!row||row.id!==args[0]||row.generation!==args[1]||row.state!=='pending')return res();
+      row.id=args[2];row.code_hmac=args[3];row.attempt_count=args[4];
+      row.expires_at=args[5]?new Date(Math.min(row.expires_at,args[6])):args[6];
+      row.state=args[4]>=args[7]?'locked':row.expires_at>Date.now()?'active':'failed';
+      return res([{...row}]);
     }
     if(sql.includes("state='pending',attempt_count=attempt_count+1")){
-      row.state='pending';row.attempt_count++;return res();
+      row.state='pending';row.attempt_count++;row.leaseAt=Date.now();row.generation=String(++generation);return res([{...row}]);
     }
     if(sql.startsWith('SELECT id FROM otp_challenges WHERE id='))return res(
-      row?.id===args[0]&&row.state==='pending'&&row.code_hmac===args[1]&&row.expires_at>Date.now()?[row]:[]);
+      row?.id===args[0]&&row.state==='pending'&&row.code_hmac===args[1]&&row.generation===args[2]&&row.expires_at>Date.now()?[row]:[]);
+    if(sql.startsWith('UPDATE otp_challenges SET state=$3')&&row?.id===args[0]&&row.generation===args[1]){
+      row.state=args[2];return res();
+    }
     if(sql.startsWith("UPDATE otp_challenges SET state='verified'")){
       row.state='verified';row.proof_hash=args[1];return res();
     }
@@ -166,4 +171,47 @@ test('wrong provider code is counted and the fifth attempt locks',async()=>{
   assert.equal((await verify(f)).status,403);
   assert.equal((await verify(f)).status,403);
   assert.equal(p.calls.length,6);
+});
+
+
+test('uncertain resend preserves the binding and attempts, and disables verification until confirmed',async()=>{
+  const p=providerFixture(),f=repoFixture(p);
+  await send(f); p.setCheck(()=>reply(payload()));
+  await verify(f);
+  const prior={...f.row()};
+  f.release(); p.setStart(()=>{throw Error('response lost');});
+  assert.equal((await send(f)).data.error,'DELIVERY_UNAVAILABLE');
+  assert.equal(f.row().state,'failed');
+  assert.equal(f.row().code_hmac,prior.code_hmac);
+  assert.equal(f.row().attempt_count,1);
+  assert.equal(+f.row().expires_at,+prior.expires_at);
+  assert.equal((await verify(f)).data.error,'OTP_UNAVAILABLE');
+  assert.equal(p.calls.length,3);
+  assert.equal((await send(f)).status,429);
+  f.release(); p.setStart(null);
+  assert.equal((await send(f)).status,200);
+  assert.equal(f.row().attempt_count,1);
+  assert.equal(f.row().code_hmac,prior.code_hmac);
+});
+
+test('locked binding persists through uncertain and confirmed same-SID sends; only different SID resets',async()=>{
+  const p=providerFixture(),f=repoFixture(p);await send(f);
+  p.setCheck(()=>reply(payload()));
+  for(let i=0;i<5;i++)await verify(f);
+  const prior={...f.row()};
+  f.release();p.setStart(()=>{throw Error('response lost');});
+  assert.equal((await send(f)).status,503);
+  assert.equal(f.row().state,'locked');
+  assert.equal(f.row().code_hmac,prior.code_hmac);
+  assert.equal(f.row().attempt_count,5);
+  f.release();p.setStart(null);
+  const locked=await send(f);
+  assert.equal(locked.status,403);
+  assert.equal(locked.data.success,false);
+  assert.equal(locked.data.error,'OTP_LOCKED');
+  assert.equal(f.row().attempt_count,5);
+  f.release();p.setSid('VE'+'e'.repeat(32));
+  assert.equal((await send(f)).status,200);
+  assert.equal(f.row().attempt_count,0);
+  assert.notEqual(f.row().code_hmac,prior.code_hmac);
 });
