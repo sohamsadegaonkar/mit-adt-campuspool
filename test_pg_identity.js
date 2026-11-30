@@ -61,8 +61,20 @@ test('PostgreSQL identity: atomic signup, durable sessions and login', {skip:!ur
      assert.equal(replay.status,409);
    });
    await t.test('login persists session and logout revokes',async()=>{
+     // Signup used the same email destination. During its cooldown login
+     // returns the usual opaque response without sending a second code.
+     const waiting=await call('/api/auth/login-request',{identifier:phone});
+     assert.equal(waiting.status,200);
+     assert.equal(codes.email.length,1);
+     // Advance only this fixture's shared delivery deadline in the test DB.
+     const targetHash=store.targetDigest('email',address);
+     const advanced=await store.pool.query('UPDATE otp_rate_buckets SET expires_at=now() WHERE bucket_key=$1',
+       [store.digest('rate:otp-send-cooldown',targetHash)]);
+     assert.equal(advanced.rowCount,1);
      const start=await call('/api/auth/login-request',{identifier:address});
      assert.equal(start.status,200);
+     assert.deepEqual(start,waiting);
+     assert.equal(codes.email.length,2);
      const verified=await call('/api/auth/verify-email-otp',{email:address,otp:codes.email.at(-1)});
      assert.equal(verified.status,200);
      assert.equal(verified.isLogin,true);

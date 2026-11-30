@@ -359,3 +359,10 @@ Historical branch-only checkpoints are retained below. Private travel-intent UI 
 ## 2026-11-25 — Real staging export attempted, TCP transport repair (branch only)
 
 - Credential validation #7 attempt 2 succeeded per owner screenshot. Scoped app role freeze verified live; owner confirmed other writers paused. [Actual run 45606804361](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/45606804361) main@9877396, job 139179678573: preflight passed (nine empty app tables, ledger 7); pg_dump attempted Unix socket and failed. No archive uploaded; isolated restore skipped. App freeze remains active from prior task. Branch replaces URI-as-PGDATABASE with explicit validated libpq TCP fields, pinned verify-full CA and redacted error categories; tests pending. [Task](tasks/2026-11-25-staging-pgdump-tcp-environment.md). No migration, deployment or production change.
+
+### Isolated candidate — Twilio Verify (2026-11-30 UTC)
+S1 tested a provider-only Console trial. The separate [staging signup candidate](tasks/2026-11-30-twilio-verify-staging-signup.md) adds opt-in Verify send/check for one approved handset; fixture tests pass. The deployed staging baseline is unchanged. No integrated signup, disposable PostgreSQL result, or production readiness is established by this entry.
+
+## 2026-11-30 UTC — PR #82 cooldown correction (unmerged)
+
+- OTP resend now uses one 60-second reservation per normalized contact/channel across signup and login, retained after delivery failures. The four-request budget and six-attempt lock are unchanged. Local disposable PostgreSQL OTP/identity suites: 42/42 passed; exact-head full CI and independent review are pending. No service or database environment changed. [Task](tasks/2026-11-30-twilio-verify-staging-signup.md).

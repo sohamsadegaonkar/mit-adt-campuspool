@@ -19,6 +19,14 @@ async function makeStore() {
   stores.push(store);
   return store;
 }
+async function expireSendCooldown(store,hash) {
+  await store.pool.query('UPDATE otp_challenges SET resend_at=now() WHERE target_hash=$1',[hash]);
+  await store.pool.query('UPDATE otp_rate_buckets SET expires_at=now() WHERE bucket_key=$1',
+    [store.digest('rate:otp-send-cooldown',hash)]);
+}
+const hasSendWait=error=>error.retryAfter>0&&error.retryAfter<=60;
+const isCooldown=error=>error.code==='RESEND_COOLDOWN'&&error.status===429&&hasSendWait(error);
+const isDeliveryWait=error=>error.code==='DELIVERY_UNAVAILABLE'&&error.status===503&&hasSendWait(error);
 function unique(prefix) {
   return prefix+'-'+crypto.randomBytes(8).toString('hex')+'@students.mituniversity.edu.in';
 }
@@ -50,14 +58,15 @@ test('Stage 1 PostgreSQL OTP lifecycle', {skip:!connectionString?'OTP_DATABASE_U
       code:d.sent[0].code,ip:'203.0.113.11'}),e=>e.code==='OTP_ALREADY_USED');
   });
 
-  await t.test('wrong attempts persist and lock after five tries',async()=>{
+  await t.test('six wrong email codes trigger the timed lock and block new sends',async()=>{
     const target=unique('wrong'),d=capture();
     await store.issue({purpose:'login',channel:'email',target,ip:'203.0.113.12',deliver:d.deliver});
     let wrong='000000';if(d.sent[0].code===wrong)wrong='999999';
-    for(let i=1;i<=5;i++){
+    for(let i=1;i<=6;i++){
       const result=await store.verify({purpose:'login',channel:'email',target,code:wrong,ip:'203.0.113.12'});
       assert.equal(result.ok,false);
-      assert.equal(result.attemptsRemaining,5-i);
+      assert.equal(result.attemptsRemaining,6-i);
+      if(i===6)assert.ok(result.retryAfter>=599);
     }
     await assert.rejects(store.verify({purpose:'login',channel:'email',target,
       code:d.sent[0].code,ip:'203.0.113.12'}),e=>e.code==='OTP_LOCKED');
@@ -65,6 +74,13 @@ test('Stage 1 PostgreSQL OTP lifecycle', {skip:!connectionString?'OTP_DATABASE_U
       [store.targetDigest('email',target)]);
     assert.equal(row.rows[0].attempt_count,5);
     assert.equal(row.rows[0].state,'locked');
+    const lockKey=store.guessKey(store.targetDigest('email',target));
+    await assert.rejects(store.issue({purpose:'login',channel:'email',target,ip:'203.0.113.12',deliver:d.deliver}),{code:'OTP_LOCKED'});
+    assert.equal(d.sent.length,1);
+    await store.pool.query("UPDATE otp_rate_buckets SET expires_at=now() WHERE bucket_key=$1",[lockKey]);
+    await expireSendCooldown(store,store.targetDigest('email',target));
+    await store.issue({purpose:'login',channel:'email',target,ip:'203.0.113.12',deliver:d.deliver});
+    assert.equal((await store.verify({purpose:'login',channel:'email',target,ip:'203.0.113.12',code:d.sent.at(-1).code})).ok,true);
   });
 
   await t.test('simultaneous resend permits only one provider delivery',async()=>{
@@ -156,7 +172,7 @@ test('Stage 1 PostgreSQL OTP lifecycle', {skip:!connectionString?'OTP_DATABASE_U
   await Promise.all(stores.map(s=>s.close()));
 });
 
-test('provider failure releases pending PostgreSQL OTP retry without bypassing rate limits',{
+test('provider failure permits a valid retry only after the PostgreSQL OTP cooldown',{
   skip:!connectionString?'OTP_DATABASE_URL test database required':false
 },async()=>{
   const store=await makeStore();
@@ -169,6 +185,8 @@ test('provider failure releases pending PostgreSQL OTP retry without bypassing r
     'SELECT state FROM otp_challenges WHERE target_hash=$1',[store.targetDigest('email',target)]);
   assert.equal(failed.rows[0].state,'failed');
   const captureCode=capture();
+  await assert.rejects(store.issue({purpose:'signup_email',channel:'email',target,ip,deliver:captureCode.deliver}),isCooldown);
+  await expireSendCooldown(store,store.targetDigest('email',target));
   const issued=await store.issue({purpose:'signup_email',channel:'email',target,ip,
     deliver:captureCode.deliver
   });
@@ -211,6 +229,7 @@ test('Stage 1 API contract: email signup, phone signup, registration and login',
   const email=unique('complete-flow'),phone='9123456788';
   const profiles=[];
   const emailCodes=[],smsCodes=[];
+  const failedEmail=unique('unavailable');
   const mockDb={
     getProfiles:()=>profiles,
     getProfileByEmail:identifier=>profiles.find(x=>x.email===identifier)||null,
@@ -226,7 +245,10 @@ test('Stage 1 API contract: email signup, phone signup, registration and login',
   };
   const mailProvider={
     configured:()=>true,
-    sendOtpEmail:async(target,code)=>{emailCodes.push({target,code});return {accepted:true};}
+    sendOtpEmail:async(target,code)=>{
+      if(target===failedEmail)return {accepted:false};
+      emailCodes.push({target,code});return {accepted:true};
+    }
   };
   const smsDeliveryProvider={
     isConfigured:()=>true,
@@ -244,6 +266,14 @@ test('Stage 1 API contract: email signup, phone signup, registration and login',
     assert.equal(handled,true);
     return {status,...output};
   };
+
+  const failedSend=await call('/api/auth/send-email-otp',{name:'Sample Student',email:failedEmail,phone});
+  assert.equal(failedSend.status,503);
+  assert.ok(hasSendWait(failedSend));
+  assert.match(failedSend.message,/Try again in/);
+  const earlySend=await call('/api/auth/send-email-otp',{name:'Sample Student',email:failedEmail,phone});
+  assert.equal(earlySend.status,429);
+  assert.ok(hasSendWait(earlySend));
 
   const requestEmail=await call('/api/auth/send-email-otp',{name:'Sample Student',email,phone});
   assert.equal(requestEmail.status,200);
@@ -280,8 +310,13 @@ test('Stage 1 API contract: email signup, phone signup, registration and login',
   assert.equal(replayRegister.status,409);
   assert.equal(profiles.length,1);
 
+  const earlySignIn=await call('/api/auth/login-request',{identifier:phone});
+  assert.equal(earlySignIn.status,200);
+  assert.equal(emailCodes.length,1,'phone login shares the email delivery cooldown without revealing the account');
+  await expireSendCooldown(store,store.targetDigest('email',email));
   const signIn=await call('/api/auth/login-request',{identifier:email});
   assert.equal(signIn.status,200);
+  assert.deepEqual(earlySignIn,signIn);
   assert.equal(emailCodes.length,2);
   const signedIn=await call('/api/auth/verify-email-otp',{email,otp:emailCodes[1].code});
   assert.equal(signedIn.status,200);
@@ -317,4 +352,158 @@ test('PostgreSQL identity lookup never maps email-local phone digits to another 
   assert.equal(await identity.getProfileByIdentifier('student@mituniversity.edu.in'),null);
   assert.equal(queries.length,3);
   assert.deepEqual(queries[2].params,['student@mituniversity.edu.in']);
+});
+
+test('Twilio Verify exact challenge binding in disposable PostgreSQL', {skip:!connectionString?'OTP_DATABASE_URL test database required':false},async t=>{
+  const store=await makeStore();
+  t.after(()=>store.close());
+  const phone='6'+crypto.randomInt(100000000,1000000000);
+  const sid='VE'+crypto.randomBytes(16).toString('hex');
+  const createdAt=Date.now()-1000;
+  const fixture={purpose:'signup_phone',channel:'sms',target:phone,ip:'203.0.113.95'};
+  let status='invalid',checks=0;
+  const remote={service:()=>'VA'+'e'.repeat(32),start:async()=>({sid,createdAt}),
+    check:async (target,exactSid)=>{assert.equal(target,phone);assert.equal(exactSid,sid);checks++;return status;}};
+  const hash=store.targetDigest('sms',phone);
+  const read=async()=> (await store.pool.query("SELECT id,state,attempt_count,proof_hash,expires_at FROM otp_challenges WHERE purpose='signup_phone' AND channel='sms' AND target_hash=$1",[hash])).rows[0];
+  try{
+    const issued=await store.issue({...fixture,remote});
+    assert.ok(issued.expiresInSeconds<=300);
+    assert.equal((await store.verify({...fixture,remote,code:'123456'})).error,'INVALID_OTP');
+    const prev=await read();
+    await expireSendCooldown(store,hash);
+    await store.issue({...fixture,remote});
+    const current=await read();
+    assert.equal(current.attempt_count,1);
+    assert.equal(+current.expires_at,+prev.expires_at);
+    status='approved';
+    const proof=await store.verify({...fixture,remote,code:'123456'});
+    assert.match(proof.proof,/^[A-Za-z0-9_-]{43}$/);
+    assert.equal((await read()).state,'verified');
+    await assert.rejects(store.verify({...fixture,remote,code:'123456'}),{code:'OTP_ALREADY_USED'});
+    assert.equal(checks,2);
+  }finally{
+    await store.pool.query("DELETE FROM otp_challenges WHERE purpose='signup_phone' AND channel='sms' AND target_hash=$1",[hash]);
+  }
+});
+
+test('Twilio uncertain resend does not reset a locked challenge in disposable PostgreSQL', {skip:!connectionString?'OTP_DATABASE_URL test database required':false},async t=>{
+  const store=await makeStore();
+  t.after(()=>store.close());
+  const phone='6'+crypto.randomInt(100000000,1000000000);
+  let sid='VE'+crypto.randomBytes(16).toString('hex'), createdAt=Date.now()-1000, uncertain=false;
+  let checks=0;
+  const remote={service:()=>'VA'+'e'.repeat(32),
+    start:async()=>{if(uncertain)throw Error('Synthetic timeout');return {sid,createdAt};},
+    check:async()=>{checks++;return 'invalid';}};
+  const fixture={purpose:'signup_phone',channel:'sms',target:phone,ip:'203.0.113.96',remote};
+  const hash=store.targetDigest('sms',phone);
+  const read=async()=> (await store.pool.query('SELECT id,code_hmac,state,attempt_count,expires_at FROM otp_challenges WHERE target_hash=$1',[hash])).rows[0];
+  const allowResend=()=>expireSendCooldown(store,hash);
+  try{
+    await store.issue(fixture);
+    for(let n=0;n<6;n++)await store.verify({...fixture,code:'123456'});
+    const old=await read(); assert.equal(old.state,'locked');
+    await allowResend();
+    await assert.rejects(store.issue(fixture),{code:'OTP_LOCKED'});
+    await store.pool.query('UPDATE otp_rate_buckets SET expires_at=now() WHERE bucket_key=$1',[store.guessKey(hash)]);
+    uncertain=true;
+    await assert.rejects(store.issue(fixture),{code:'DELIVERY_UNAVAILABLE'});
+    assert.deepEqual(await read(),old);
+    await assert.rejects(store.verify({...fixture,code:'123456'}),{code:'OTP_LOCKED'});
+    assert.equal(checks,6);
+    await allowResend();uncertain=false;
+    await assert.rejects(store.issue(fixture),{code:'OTP_LOCKED'});
+    assert.deepEqual(await read(),old);
+    await allowResend();
+    sid='VE'+crypto.randomBytes(16).toString('hex');createdAt=Date.now();
+    assert.equal((await store.issue(fixture)).ok,true);
+    const fresh=await read();assert.equal(fresh.attempt_count,0);assert.equal(fresh.state,'active');assert.notEqual(fresh.id,old.id);
+  }finally{
+    await store.pool.query('DELETE FROM otp_challenges WHERE target_hash=$1',[hash]);
+  }
+});
+
+test('email and phone enforce a 60-second gap and four sends per ten-minute window', {skip:!connectionString?'OTP_DATABASE_URL test database required':false},async t=>{
+  const store=await makeStore();
+  t.after(()=>store.close());
+  for(const [channel,target,purpose] of [['email',unique('resend-budget'),'signup_email'],['sms','6'+crypto.randomInt(100000000,1000000000),'signup_phone']]){
+    const hash=store.targetDigest(channel,target),d=capture();
+    const input={channel,target,purpose,ip:'198.51.100.122',deliver:d.deliver};
+    assert.equal((await store.issue(input)).resendAfterSeconds,60);
+    await assert.rejects(store.issue(input),isCooldown);
+    for(let i=0;i<2;i++){
+      await expireSendCooldown(store,hash);
+      await store.issue(input);
+    }
+    await expireSendCooldown(store,hash);
+    await assert.rejects(store.issue(input),{code:'RATE_LIMITED'});
+    assert.equal(d.sent.length,3,'rejected early resend also counts against the shared abuse budget');
+  }
+});
+
+test('new email code preserves earlier guesses and the correct sixth code can still succeed', {skip:!connectionString?'OTP_DATABASE_URL test database required':false},async t=>{
+  const store=await makeStore();t.after(()=>store.close());
+  const target=unique('carry-guess'),d=capture();
+  const f={purpose:'signup_email',channel:'email',target,ip:'198.51.100.123'};
+  await store.issue({...f,deliver:d.deliver});
+  const miss=await store.verify({...f,code:d.sent[0].code==='000000'?'999999':'000000'});
+  assert.equal(miss.attemptsRemaining,5);
+  await expireSendCooldown(store,store.targetDigest('email',target));
+  await store.issue({...f,deliver:d.deliver});
+  for(let i=0;i<4;i++)assert.equal((await store.verify({...f,code:d.sent[1].code==='000000'?'999999':'000000'})).attemptsRemaining,4-i);
+  assert.equal((await store.verify({...f,code:d.sent[1].code})).ok,true);
+});
+
+test('email cooldown is shared by login and signup across workers and normalized addresses', {skip:!connectionString?'OTP_DATABASE_URL test database required':false},async t=>{
+  const a=await makeStore(),b=await makeStore(),target=unique('contact-cooldown'),d=capture();
+  t.after(()=>Promise.all([a.close(),b.close()]));
+  const f={channel:'email',target,ip:'198.51.100.124',deliver:d.deliver};
+  const results=await Promise.allSettled([
+    a.issue({...f,purpose:'login'}),
+    b.issue({...f,target:' '+target.toUpperCase()+' ',purpose:'signup_email'})
+  ]);
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(results.filter(r=>r.status==='rejected'&&isCooldown(r.reason)).length,1);
+  assert.equal(d.sent.length,1);
+  await b.issue({...f,target:unique('other-contact'),purpose:'signup_email'});
+  await expireSendCooldown(a,a.targetDigest('email',target));
+  const otherPurpose=d.sent[0].purpose==='login'?'signup_email':'login';
+  await b.issue({...f,purpose:otherPurpose});
+  assert.equal(d.sent.length,3);
+  assert.equal(d.sent[2].purpose,otherPurpose);
+});
+
+test('email rejection or uncertain delivery keeps the cooldown for either email purpose', {skip:!connectionString?'OTP_DATABASE_URL test database required':false},async t=>{
+  const a=await makeStore(),b=await makeStore();
+  t.after(()=>Promise.all([a.close(),b.close()]));
+  for(const deliver of [async()=>({accepted:false}),async()=>{throw Error('synthetic timeout');}]){
+    const target=unique('email-failure-cooldown'),hash=a.targetDigest('email',target),d=capture();
+    const f={channel:'email',target,ip:'198.51.100.125'};
+    await assert.rejects(a.issue({...f,purpose:'signup_email',deliver}),isDeliveryWait);
+    await assert.rejects(b.issue({...f,purpose:'signup_email',deliver:d.deliver}),isCooldown);
+    await assert.rejects(b.issue({...f,purpose:'login',deliver:d.deliver}),isCooldown);
+    assert.equal(d.sent.length,0);
+    await expireSendCooldown(a,hash);
+    assert.equal((await b.issue({...f,purpose:'login',deliver:d.deliver})).ok,true);
+    assert.equal(d.sent.length,1);
+  }
+});
+
+test('uncertain SMS send keeps the contact cooldown before another provider call', {skip:!connectionString?'OTP_DATABASE_URL test database required':false},async t=>{
+  const a=await makeStore(),b=await makeStore();
+  t.after(()=>Promise.all([a.close(),b.close()]));
+  const target='6'+crypto.randomInt(100000000,1000000000);
+  const f={channel:'sms',target,purpose:'signup_phone',ip:'198.51.100.126'};
+  let calls=0;
+  const remote={service:()=>'VA'+'e'.repeat(32),start:async()=>{
+    if(++calls===1)throw Error('synthetic timeout');
+    return {sid:'VE'+'f'.repeat(32),createdAt:Date.now()};
+  }};
+  await assert.rejects(a.issue({...f,remote}),isDeliveryWait);
+  await assert.rejects(b.issue({...f,target:'+91 '+target,remote}),isCooldown);
+  assert.equal(calls,1);
+  await expireSendCooldown(a,a.targetDigest('sms',target));
+  assert.equal((await b.issue({...f,remote})).ok,true);
+  assert.equal(calls,2);
 });

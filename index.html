@@ -2725,8 +2725,9 @@
     let emailTimerInterval = null;
     let phoneTimerInterval = null;
 
-    function startOtpTimer(textElId, resendBtnId, onComplete) {
-      let timeLeft = 30;
+    function startOtpTimer(textElId, resendBtnId, seconds = 30) {
+      const wait = Number(seconds);
+      let timeLeft = Number.isInteger(wait) && wait >= 1 && wait <= 600 ? wait : 30;
       const textEl = document.getElementById(textElId);
       const resendBtn = document.getElementById(resendBtnId);
 
@@ -2740,7 +2741,6 @@
           clearInterval(interval);
           if (resendBtn) resendBtn.disabled = false;
           if (textEl) textEl.textContent = "Ready";
-          if (onComplete) onComplete();
         }
       }, 1000);
 
@@ -2832,7 +2832,7 @@
         }
 
         clearInterval(emailTimerInterval);
-        emailTimerInterval = startOtpTimer('emailTimerText', 'resendEmailOtpBtn');
+        emailTimerInterval = startOtpTimer('emailTimerText', 'resendEmailOtpBtn', data.resendAfterSeconds);
         showToast(data.message || "If your account exists, check its registered email.", "✉️");
 
         setTimeout(() => {
@@ -2962,7 +2962,7 @@
         }
 
         clearInterval(emailTimerInterval);
-        emailTimerInterval = startOtpTimer('emailTimerText', 'resendEmailOtpBtn');
+        emailTimerInterval = startOtpTimer('emailTimerText', 'resendEmailOtpBtn', data.resendAfterSeconds);
         showToast(data.message || `Verification request submitted for ${email}`, "✉️");
 
         setTimeout(() => {
@@ -3020,6 +3020,10 @@
         const data = await resp.json();
 
         if (!resp.ok) {
+          if (data.error === 'OTP_LOCKED' && data.retryAfter) {
+            clearInterval(emailTimerInterval);
+            emailTimerInterval = startOtpTimer('emailTimerText', 'resendEmailOtpBtn', data.retryAfter);
+          }
           if (errEl) {
             errEl.textContent = `${data.message || 'Incorrect verification code.'}`;
             errEl.classList.remove('hidden');
@@ -3072,7 +3076,7 @@
         if (!response.ok) { showToast(data.message || 'SMS verification unavailable. Use Resend SMS to retry.', '⚠️'); return; }
         if (phoneCompleteButton) phoneCompleteButton.disabled = false;
         clearInterval(phoneTimerInterval);
-        phoneTimerInterval = startOtpTimer('phoneTimerText', 'resendPhoneOtpBtn');
+        phoneTimerInterval = startOtpTimer('phoneTimerText', 'resendPhoneOtpBtn', data.resendAfterSeconds);
         showToast('SMS provider has dispatched your code.', '📱');
       } catch (e) { showToast('SMS verification unavailable.', '⚠️'); }
     });
@@ -3110,6 +3114,10 @@
         });
         const data = await resp.json();
         if (!resp.ok) {
+          if (data.error === 'OTP_LOCKED' && data.retryAfter) {
+            clearInterval(phoneTimerInterval);
+            phoneTimerInterval = startOtpTimer('phoneTimerText', 'resendPhoneOtpBtn', data.retryAfter);
+          }
           if (errEl) {
             errEl.textContent = `${data.message || 'Incorrect SMS code.'}`;
             errEl.classList.remove('hidden');
@@ -3198,7 +3206,7 @@
         data = await resp.json();
         if (resp.ok) {
           clearInterval(emailTimerInterval);
-          emailTimerInterval = startOtpTimer('emailTimerText', 'resendEmailOtpBtn');
+          emailTimerInterval = startOtpTimer('emailTimerText', 'resendEmailOtpBtn', data.resendAfterSeconds);
           showToast(appState.pendingAuth.isLoginFlow ? "If your account exists, check its registered email." : "New verification code requested.", "✉️");
         } else {
           showToast(data.message || "Failed to resend code.", "⚠️");
@@ -3221,7 +3229,7 @@
           const phoneCompleteButton = document.getElementById('completeVerificationBtn');
           if (phoneCompleteButton) phoneCompleteButton.disabled = false;
           clearInterval(phoneTimerInterval);
-          phoneTimerInterval = startOtpTimer('phoneTimerText', 'resendPhoneOtpBtn');
+          phoneTimerInterval = startOtpTimer('phoneTimerText', 'resendPhoneOtpBtn', data.resendAfterSeconds);
           showToast('A verification SMS was accepted by the delivery provider.', '📱');
         } else {
           showToast(data.message || "Failed to resend SMS code.", "⚠️");

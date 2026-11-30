@@ -8,6 +8,7 @@
  */
 const fs=require('node:fs');
 const crypto=require('node:crypto');
+const {isConfigured:trialVerifyConfigured}=require('../stage1-otp/twilio-verify');
 
 const EXPOSED_OTP_FINGERPRINT='5fb097213f66224b532793a99a1b6d30d5a7af86d8ba8a9874b661a2484c8382';
 
@@ -96,7 +97,8 @@ function checkRuntime({target,env=process.env,fsImpl=fs}={}){
        (mail==='brevo' && hasValue(env.BREVO_API_KEY))));
     const sms=env.SMS_PROVIDER||'disabled';
     check('SMS_PROVIDER_EXPLICITLY_SAFE',sms==='disabled' ||
-      (sms==='msg91' && hasValue(env.MSG91_AUTHKEY) && hasValue(env.MSG91_FLOW_TEMPLATE_ID)));
+      (sms==='msg91' && hasValue(env.MSG91_AUTHKEY) && hasValue(env.MSG91_FLOW_TEMPLATE_ID)) ||
+      (sms==='twilio_verify' && trialVerifyConfigured(env)));
     if(sms==='disabled')manual.push('STAGING_SMS_OTP_DISABLED_CANNOT_VERIFY_COMPLETE_SIGNUP');
     if(env.MOBILITY_MATCHING_ENABLED==='true')manual.push('MOBILITY_FLAG_REQUIRES_INDEPENDENT_PRIVACY_ACCEPTANCE');
     // No live connections or certificate validation are performed by this checker.

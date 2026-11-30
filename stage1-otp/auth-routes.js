@@ -1,9 +1,10 @@
 'use strict';
 // Drop-in PostgreSQL-backed auth workflow for existing CampusPool routes.
 // Existing Rides/profile storage remains SQLite until a separate migration.
-const {OtpError,normalize} = require('./pg-store');
+const {OtpError,normalize,COOLDOWN_SECONDS} = require('./pg-store');
 const emailProvider=require('./email-provider');
 const smsProvider=require('../sms-provider');
+const twilioVerify=require('./twilio-verify').createVerifyProvider();
 
 const paths=new Set([
   '/api/auth/login-request','/api/auth/send-email-otp',
@@ -14,14 +15,19 @@ function validateText(x,max) {
   return typeof x==='string' && x.trim().length>0 && x.length<=max &&
     !/[<>\u0000-\u001f]/.test(x);
 }
+function waitMessage(retryAfter) {
+  if(!retryAfter)return 'Try again later.';
+  const minutes=Math.ceil(retryAfter/60);
+  return retryAfter>=60?'Try again in '+minutes+' minute'+(minutes===1?'':'s')+'.':'Try again in '+retryAfter+' seconds.';
+}
 function errorPayload(error) {
   return {success:false,error:error.code,message:
     error.code==='RATE_LIMITED'||error.code==='RESEND_COOLDOWN'
-      ? 'Too many requests. Try again later.'
-      : error.code==='DELIVERY_UNAVAILABLE'?'Verification delivery is unavailable. Try again later.'
+      ? 'Too many requests. '+waitMessage(error.retryAfter)
+      : (error.code==='DELIVERY_UNAVAILABLE'||error.code==='DELIVERY_EXPIRED')?'Verification delivery is unavailable. '+waitMessage(error.retryAfter)
       : error.code==='INVALID_OTP'?'Incorrect verification code.'
       : error.code==='VERIFICATION_REQUIRED'?'Verify both email and phone again.'
-      : error.code==='OTP_LOCKED'?'Too many attempts. Request another code.'
+      : error.code==='OTP_LOCKED'?'Too many incorrect attempts. '+waitMessage(error.retryAfter)
       : error.code==='OTP_EXPIRED'?'Code expired. Request another code.'
       : 'Verification could not be completed.',
     ...(error.retryAfter?{retryAfter:error.retryAfter}:{})
@@ -31,13 +37,16 @@ function resultOrError(out,sendJson) {
   if(out.ok)return false;
   const status=out.error==='OTP_LOCKED'?403:400;
   sendJson(status,{success:false,error:out.error,attemptsRemaining:out.attemptsRemaining,
-    message:out.error==='OTP_LOCKED'?'Too many attempts. Request a new code.':'Incorrect verification code.'});
+    ...(out.retryAfter?{retryAfter:out.retryAfter}:{}),
+    message:out.error==='OTP_LOCKED'?'Too many incorrect attempts. '+waitMessage(out.retryAfter):
+      out.error==='OTP_UNAVAILABLE'?'This code could not be verified. Request another SMS and try again.':'Incorrect verification code.'});
   return true;
 }
 
 async function handlePgAuth({pathname,method,parseBody,sendJson,db,setSessionCookie,getClientIp,store,
-  mailProvider=emailProvider,smsDeliveryProvider=smsProvider,identity=null,setPostgresCookie=null}) {
+  mailProvider=emailProvider,smsDeliveryProvider=smsProvider,phoneVerificationProvider=twilioVerify,identity=null,setPostgresCookie=null}) {
   if(method!=='POST'||!paths.has(pathname))return false;
+  let signupEmailVerification=false;
   try {
     if(pathname==='/api/auth/login-request') {
       const body=await parseBody();
@@ -55,7 +64,7 @@ async function handlePgAuth({pathname,method,parseBody,sendJson,db,setSessionCoo
       await store.throttleLoginLookup({identifier,ip:getClientIp()});
       const user=identity?await identity.getProfileByIdentifier(identifier):db.getProfileByIdentifier(identifier);
       const publicResponse={
-        success:true,expiresInSeconds:300,
+        success:true,expiresInSeconds:300,resendAfterSeconds:COOLDOWN_SECONDS,
         message:'If a verified CampusPool account exists, a code will be sent to its registered email.'
       };
       if(!user||!user.isVerified){
@@ -72,7 +81,7 @@ async function handlePgAuth({pathname,method,parseBody,sendJson,db,setSessionCoo
         // reveal that a registered account exists. The lookup-level buckets
         // still enforce shared IP and identifier rate limiting.
         if(!(error instanceof OtpError) ||
-           !['RESEND_COOLDOWN','RATE_LIMITED','DELIVERY_UNAVAILABLE','DELIVERY_EXPIRED'].includes(error.code)){
+           !['RESEND_COOLDOWN','RATE_LIMITED','OTP_LOCKED','DELIVERY_UNAVAILABLE','DELIVERY_EXPIRED'].includes(error.code)){
           throw error;
         }
         if(error.code==='DELIVERY_UNAVAILABLE'||error.code==='DELIVERY_EXPIRED'){
@@ -97,7 +106,7 @@ async function handlePgAuth({pathname,method,parseBody,sendJson,db,setSessionCoo
         purpose:'signup_email',channel:'email',target:email,ip:getClientIp(),
         deliver:({target,code})=>mailProvider.sendOtpEmail(target,code)
       });
-      sendJson(200,{success:true,expiresInSeconds:result.expiresInSeconds,providerAccepted:true,
+      sendJson(200,{success:true,expiresInSeconds:result.expiresInSeconds,resendAfterSeconds:result.resendAfterSeconds,providerAccepted:true,
         message:'Verification code submitted to email provider. Check your inbox; receipt is not yet confirmed.'});
       return true;
     }
@@ -112,13 +121,15 @@ async function handlePgAuth({pathname,method,parseBody,sendJson,db,setSessionCoo
         throw new OtpError('INVALID_OR_EXPIRED_OTP',400);
       }
       const email=user?user.email:normalize('email',identifier);
+      signupEmailVerification=!isLoginFlow&&!user;
       const out=await store.verify({
         purpose:user?'login':'signup_email',channel:'email',
         target:email,code:body.otp,ip:getClientIp()
       });
       if(!out.ok){
+        if(signupEmailVerification&&out.error==='OTP_LOCKED'){resultOrError(out,sendJson);return true;}
         sendJson(400,{success:false,error:'INVALID_OR_EXPIRED_OTP',
-          message:'The code is invalid or expired. Request a new code.'});
+          message:'The code is invalid or expired. If you have tried several times, wait before requesting another code.'});
         return true;
       }
       if(user) {
@@ -145,19 +156,27 @@ async function handlePgAuth({pathname,method,parseBody,sendJson,db,setSessionCoo
           message:'This phone number is already registered.'});
         return true;
       }
-      if(!smsDeliveryProvider.isConfigured())throw new OtpError('SMS_PROVIDER_NOT_CONFIGURED',503);
-      const issued=await store.issue({
-        purpose:'signup_phone',channel:'sms',target:phone,ip:getClientIp(),
-        deliver:({target,code})=>smsDeliveryProvider.sendOtpSms(target,code)
-      });
-      sendJson(200,{success:true,expiresInSeconds:issued.expiresInSeconds,
+      const provider=phoneVerificationProvider;
+      let issued;
+      if(provider.selected()){
+        if(!provider.allowed(phone))throw new OtpError('DELIVERY_UNAVAILABLE',503);
+        issued=await store.issue({purpose:'signup_phone',channel:'sms',target:phone,ip:getClientIp(),remote:provider});
+      }else{
+        if(!smsDeliveryProvider.isConfigured())throw new OtpError('SMS_PROVIDER_NOT_CONFIGURED',503);
+        issued=await store.issue({purpose:'signup_phone',channel:'sms',target:phone,ip:getClientIp(),
+          deliver:({target,code})=>smsDeliveryProvider.sendOtpSms(target,code)});
+      }
+      sendJson(200,{success:true,expiresInSeconds:issued.expiresInSeconds,resendAfterSeconds:issued.resendAfterSeconds,
         message:'SMS code accepted by provider for delivery.'});
       return true;
     }
     if(pathname==='/api/auth/verify-phone-otp') {
       const body=await parseBody(),phone=normalize('sms',body.phone);
+      const provider=phoneVerificationProvider;
+      const remote=provider.selected()?provider:null;
+      if(remote&&!remote.allowed(phone))throw new OtpError('DELIVERY_UNAVAILABLE',503);
       const out=await store.verify({
-        purpose:'signup_phone',channel:'sms',target:phone,code:body.otp,ip:getClientIp()
+        purpose:'signup_phone',channel:'sms',target:phone,code:body.otp,ip:getClientIp(),remote
       });
       if(resultOrError(out,sendJson))return true;
       sendJson(200,{success:true,phoneToken:out.proof,message:'Phone number verified.'});
@@ -201,10 +220,11 @@ async function handlePgAuth({pathname,method,parseBody,sendJson,db,setSessionCoo
     if(error instanceof OtpError) {
       // Do not reveal whether an identifier had a challenge, or whether it
       // has expired, already been consumed or been locked.
+      if(signupEmailVerification&&error.code==='OTP_LOCKED'){sendJson(error.status,errorPayload(error));return true;}
       if(pathname==='/api/auth/verify-email-otp' &&
           ['NO_OTP_REQUESTED','OTP_ALREADY_USED','OTP_LOCKED','OTP_EXPIRED','OTP_UNAVAILABLE','INVALID_OR_EXPIRED_OTP'].includes(error.code)){
         sendJson(400,{success:false,error:'INVALID_OR_EXPIRED_OTP',
-          message:'The code is invalid or expired. Request a new code.'});
+          message:'The code is invalid or expired. If you have tried several times, wait before requesting another code.'});
         return true;
       }
       sendJson(error.status,errorPayload(error));
