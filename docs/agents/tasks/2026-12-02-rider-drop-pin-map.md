@@ -50,3 +50,9 @@ Verified source main before starting. Existing rider picker copied map clicks ri
 - Client: index.html, campuspool.css, mobility-ui.js
 - Fixtures: test_mobility_ui.js and e2e/mobility*.cjs
 - Deployed environments: untouched.
+
+### 2026-12-02 UTC: Firefox fixture correction
+
+- Draft PR #83 original revision 4c169aa74464fe9eb34547522146d91bcdb424f1: the [disposable browser job](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/46846102676/job/143338663257) reported 8 Firefox failures and 28 passes. The fixture served a 200 PNG whose IDAT chunk CRC was invalid. The original PNG reproduced the hidden placement controls in local pinned Firefox 142.0.1.
+- Only the synthetic tile checksum was corrected; the picker and its outage handling are unchanged. The same offline smoke passed all cases at 390 px and 1200 px in Firefox 142.0.1 and Chromium 141.0.7390.37. The outage case still aborts all tile responses, validates pickup-only fallback and checks drop-off/Save are blocked until Retry restores valid tiles. Unit 6/6; full hosted PostGIS browser CI must pass at the new head before declaring that suite green.
+- Reproduce the Firefox smoke after installing the pinned test libraries above and running `npx playwright install firefox`: `TZ=UTC MOBILITY_BROWSER=firefox node e2e/mobility-picker-offline.cjs`. No live app, booking, geocoding, provider, staging or production calls were made by the smoke.

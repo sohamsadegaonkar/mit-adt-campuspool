@@ -366,3 +366,5 @@ S2: review the corrected contact-wide cooldown and its disposable CI, particular
 ### Rider map-only candidate: next independent action (2026-12-02 UTC)
 
 S2 reviews the exact submitted branch revision for [R05 map-only](tasks/2026-12-02-rider-drop-pin-map.md); S1 owns corrections. Check separate A/B confirmation, exact cancel restoration after zoom/resize, keyboard/tap placement, pickup-only tile failure fallback and unchanged request payload. Use only local/disposable fixtures. Keep real autocomplete, live QA, merge, deployment and release outside this task.
+
+For rider picker draft #83, verify the corrected head's full disposable browser CI and have S2 review only that immutable head. Do not review or integrate the superseded fixture-failing revision.

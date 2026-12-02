@@ -370,3 +370,5 @@ S1 tested a provider-only Console trial. The separate [staging signup candidate]
 ### 2026-12-02 UTC sourcing checkpoint: rider map-only picker
 
 At verified main f5ca368d5cf93c958b7edc79f6063ab54e1f4339, the gated rider form still has direct click-to-field selection. The isolated [R05 map-only candidate](tasks/2026-12-02-rider-drop-pin-map.md) separates preview from confirmation, keeps manual fallback pickup-only and preserves the current private request API. This source candidate is not merged, deployed or accepted for release. No change to driver, bookings, live address search, provider configuration or existing deployment gates.
+
+The first draft-only rider candidate hit a Firefox fixture decode failure: a synthetic PNG IDAT checksum was invalid. The fixture correction passes local Firefox and Chromium; the deployed picker, live map policy and QA/release gates remain unchanged.

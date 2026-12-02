@@ -5,7 +5,9 @@ const assert=require('node:assert/strict');
 const http=require('node:http');
 const fs=require('node:fs');
 const path=require('node:path');
-const {chromium,expect}=require('@playwright/test');
+const {chromium,firefox,expect}=require('@playwright/test');
+const engine=process.env.MOBILITY_BROWSER||'chromium';
+if(!['chromium','firefox'].includes(engine))throw Error('Choose MOBILITY_BROWSER=chromium or firefox');
 const {mockRiderMap,chooseDefaultMapPoints}=require('./mobility-map-fixture.cjs');
 
 const root=path.join(__dirname,'..');
@@ -46,7 +48,8 @@ const marker=(page,name)=>page.evaluate(name=>{
   });return point;
 },name);
 async function open(browser,port,width,height=850){
-  const page=await browser.newPage({viewport:{width,height},serviceWorkers:'block',isMobile:width<500,hasTouch:width<500});
+  const isMobile=engine==='chromium'&&width<500;
+  const page=await browser.newPage({viewport:{width,height},serviceWorkers:'block',isMobile,hasTouch:isMobile});
   await page.route('**/*',route=>route.request().url().startsWith('http://127.0.0.1:'+port+'/')?
     route.continue():route.abort());
   await mockRiderMap(page);
@@ -60,11 +63,16 @@ async function open(browser,port,width,height=850){
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const port=server.address().port;
-  const browser=await chromium.launch({headless:true,args:['--disable-background-networking']});
+  const browser=await (engine==='firefox'?firefox:chromium).launch({headless:true});
+  console.log('Browser:',engine,browser.version());
   try{
     for(const width of [390,1200]){
       const page=await open(browser,port,width);
-      await chooseDefaultMapPoints(page);
+      try{await chooseDefaultMapPoints(page);}
+      catch(error){
+        console.error('Picker at failure:',await page.locator('#mobilityMapNotice').innerText());
+        throw error;
+      }
       await expect(page.locator('#mobilityCreate')).toBeEnabled();
       await expect(page.locator('html')).toBeVisible();
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth));

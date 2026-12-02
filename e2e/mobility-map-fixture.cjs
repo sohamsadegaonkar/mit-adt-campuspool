@@ -2,7 +2,8 @@
 // Pinned real Leaflet, synthetic image tiles. Never contacts the tile provider.
 const {expect}=require('@playwright/test');
 const tilePattern='https://tile.openstreetmap.org/**';
-const tile=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII=','base64');
+// Valid 1x1 gray+alpha PNG. The IDAT CRC is 0xefa2a75b; Firefox rejects invalid CRCs.
+const tile=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64');
 async function mockRiderMap(page,{onlyTiles=false}={}){
   if(!onlyTiles){
     const headers={'access-control-allow-origin':'*','cache-control':'no-store'};
