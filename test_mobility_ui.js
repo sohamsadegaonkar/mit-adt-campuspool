@@ -93,11 +93,16 @@ test('HTML is feature gated, keyboard accessible, and statically served by allow
   assert.match(html,/<section id="mobilityIntentPanel" hidden class="hidden /);
   assert.match(html,/<script src="\/mobility-ui\.js" defer><\/script>/);
   for(const id of ['mobilityIntentForm','mobilityPickupLat','mobilityPickupLon',
-    'mobilityDropoffLat','mobilityDropoffLon','mobilityEarliest','mobilityLatest',
+    'mobilityMapEditor','mobilityConfirmPoint','mobilityDiscardPoint','mobilityManualPickup',
+    'mobilityEarliest','mobilityLatest',
     'mobilitySearch','mobilityCancel','mobilityRefresh','mobilityMatches',
     'mobilityPickPickup','mobilityPickDropoff']){
     assert.ok(html.includes('id="'+id+'"'),id);
   }
+  assert.doesNotMatch(html,/id="mobilityDropoff(?:Lat|Lon)"/);
+  assert.match(html,/<button id="mobilityCreate" type="submit" disabled/);
+  assert.ok(js.includes('https://tile.openstreetmap.org/'));
+  assert.ok(js.includes('https://www.openstreetmap.org/copyright'));
   assert.match(html,/campuspool:session-changed/);
   assert.match(html,/CampusPoolMobilityBookCandidate/);
   assert.match(html,/CampusPoolMobilityBuildRoute/);

@@ -412,34 +412,51 @@
         </div>
         <p id="mobilityStatus" role="status" aria-live="polite" class="text-xs text-amber-200"></p>
         <form id="mobilityIntentForm" class="space-y-3">
-          <p class="text-xs text-slate-400">Choose pickup and drop-off on the map, or enter decimal coordinates. Exact points are sent privately to the server only when you submit.</p>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <fieldset class="space-y-2">
-              <legend class="text-sm font-semibold text-white">Pickup</legend>
-              <button id="mobilityPickPickup" type="button" class="text-xs rounded-lg bg-slate-800 border border-slate-600 px-3 py-2 text-white">Select pickup on map</button>
-              <div class="grid grid-cols-2 gap-2">
-                <label class="text-xs text-slate-300">Latitude
-                  <input id="mobilityPickupLat" aria-label="Pickup latitude" type="number" required min="6" max="37" step="any" autocomplete="off" class="mt-1 block w-full rounded-lg bg-slate-950 text-white border border-slate-600 p-2" placeholder="18.5103">
-                </label>
-                <label class="text-xs text-slate-300">Longitude
-                  <input id="mobilityPickupLon" aria-label="Pickup longitude" type="number" required min="68" max="98" step="any" autocomplete="off" class="mt-1 block w-full rounded-lg bg-slate-950 text-white border border-slate-600 p-2" placeholder="73.9232">
-                </label>
-              </div>
-            </fieldset>
-            <fieldset class="space-y-2">
-              <legend class="text-sm font-semibold text-white">Destination</legend>
-              <button id="mobilityPickDropoff" type="button" class="text-xs rounded-lg bg-slate-800 border border-slate-600 px-3 py-2 text-white">Select destination on map</button>
-              <div class="grid grid-cols-2 gap-2">
-                <label class="text-xs text-slate-300">Latitude
-                  <input id="mobilityDropoffLat" aria-label="Destination latitude" type="number" required min="6" max="37" step="any" autocomplete="off" class="mt-1 block w-full rounded-lg bg-slate-950 text-white border border-slate-600 p-2" placeholder="18.4652">
-                </label>
-                <label class="text-xs text-slate-300">Longitude
-                  <input id="mobilityDropoffLon" aria-label="Destination longitude" type="number" required min="68" max="98" step="any" autocomplete="off" class="mt-1 block w-full rounded-lg bg-slate-950 text-white border border-slate-600 p-2" placeholder="74.0181">
-                </label>
-              </div>
-            </fieldset>
+          <p class="text-xs text-slate-400">Confirm a pickup and drop-off separately. CampusPool receives the confirmed points only when you save this request.</p>
+          <div class="mobility-point-grid">
+            <div class="mobility-point-row">
+              <span class="mobility-point-badge" aria-hidden="true">A</span>
+              <div><strong>Pickup</strong><p id="mobilityPickupSummary">Not confirmed</p></div>
+              <button id="mobilityPickPickup" type="button" class="cp-button cp-button-secondary" aria-controls="mobilityMapEditor" aria-expanded="false">Choose pickup</button>
+            </div>
+            <div class="mobility-point-row">
+              <span class="mobility-point-badge" aria-hidden="true">B</span>
+              <div><strong>Drop-off</strong><p id="mobilityDropoffSummary">Not confirmed</p></div>
+              <button id="mobilityPickDropoff" type="button" class="cp-button cp-button-secondary" aria-controls="mobilityMapEditor" aria-expanded="false">Choose drop-off</button>
+            </div>
           </div>
-          <div id="mobilityMap" hidden class="w-full rounded-xl border border-slate-700" style="height:260px" aria-label="Choose a pickup or destination by clicking the map"></div>
+          <section id="mobilityMapEditor" class="mobility-map-editor" aria-labelledby="mobilityMapTitle" hidden>
+            <div id="mobilityMap" hidden role="region" tabindex="0" aria-label="Rider pin map" aria-describedby="mobilityMapHelp"></div>
+            <div class="mobility-map-actions">
+              <h4 id="mobilityMapTitle" tabindex="-1"></h4>
+              <p id="mobilityMapNotice" role="status" aria-live="polite" aria-atomic="true"></p>
+              <div id="mobilityPositionTools" hidden>
+                <p id="mobilityMapHelp">Tap a spot to preview it. You can also use the direction buttons or focus the map and press an arrow key. Panning and zooming do not move the pin.</p>
+                <div class="mobility-nudge" aria-label="Move preview pin" role="group">
+                  <button type="button" class="cp-button cp-button-secondary" data-mobility-direction="up" aria-label="Move pin north">↑</button>
+                  <button type="button" class="cp-button cp-button-secondary" data-mobility-direction="left" aria-label="Move pin west">←</button>
+                  <button type="button" class="cp-button cp-button-secondary" data-mobility-direction="right" aria-label="Move pin east">→</button>
+                  <button type="button" class="cp-button cp-button-secondary" data-mobility-direction="down" aria-label="Move pin south">↓</button>
+                </div>
+              </div>
+              <button id="mobilityRetryMap" type="button" class="cp-button cp-button-secondary" hidden>Retry map</button>
+              <div id="mobilityManualPickup" hidden>
+                <p>Check the coordinates before confirming your pickup.</p>
+                <div class="mobility-manual-fields">
+                  <label>Pickup latitude
+                    <input id="mobilityPickupLat" type="number" min="6" max="37" step="any" autocomplete="off" disabled>
+                  </label>
+                  <label>Pickup longitude
+                    <input id="mobilityPickupLon" type="number" min="68" max="98" step="any" autocomplete="off" disabled>
+                  </label>
+                </div>
+              </div>
+              <div class="mobility-confirm-actions">
+                <button id="mobilityDiscardPoint" type="button" class="cp-button cp-button-secondary">Cancel edit</button>
+                <button id="mobilityConfirmPoint" type="button" class="cp-button cp-button-primary" disabled>Confirm point</button>
+              </div>
+            </div>
+          </section>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label class="text-xs text-slate-300">Earliest departure
               <input id="mobilityEarliest" type="datetime-local" required class="mt-1 block w-full rounded-lg bg-slate-950 text-white border border-slate-600 p-2" />
@@ -448,7 +465,7 @@
               <input id="mobilityLatest" type="datetime-local" required class="mt-1 block w-full rounded-lg bg-slate-950 text-white border border-slate-600 p-2" />
             </label>
           </div>
-          <button id="mobilityCreate" type="submit" class="rounded-xl bg-brand-600 hover:bg-brand-500 font-semibold text-white text-sm px-5 py-2.5">Save private travel request</button>
+          <button id="mobilityCreate" type="submit" disabled class="rounded-xl bg-brand-600 hover:bg-brand-500 font-semibold text-white text-sm px-5 py-2.5">Save private travel request</button>
         </form>
         <div id="mobilityActive" hidden class="space-y-3">
           <p class="text-sm text-white font-semibold">Your active travel request</p>
