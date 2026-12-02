@@ -366,3 +366,7 @@ S1 tested a provider-only Console trial. The separate [staging signup candidate]
 ## 2026-11-30 UTC — PR #82 cooldown correction (unmerged)
 
 - OTP resend now uses one 60-second reservation per normalized contact/channel across signup and login, retained after delivery failures. The four-request budget and six-attempt lock are unchanged. Local disposable PostgreSQL OTP/identity suites: 42/42 passed; exact-head full CI and independent review are pending. No service or database environment changed. [Task](tasks/2026-11-30-twilio-verify-staging-signup.md).
+
+### 2026-12-02 UTC sourcing checkpoint: rider map-only picker
+
+At verified main f5ca368d5cf93c958b7edc79f6063ab54e1f4339, the gated rider form still has direct click-to-field selection. The isolated [R05 map-only candidate](tasks/2026-12-02-rider-drop-pin-map.md) separates preview from confirmation, keeps manual fallback pickup-only and preserves the current private request API. This source candidate is not merged, deployed or accepted for release. No change to driver, bookings, live address search, provider configuration or existing deployment gates.

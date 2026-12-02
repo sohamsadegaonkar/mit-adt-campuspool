@@ -67,13 +67,63 @@
   root.CampusPoolMobilityBuildRoute=buildDriverRouteInput;
   const document=root.document;
   const byId=id=>document.getElementById(id);
-  const state={enabled:false,csrf:null,intent:null,busy:false,map:null,markers:{},mode:null,requestSeq:0};
-  const fields=['pickupLat','pickupLon','dropoffLat','dropoffLon'];
+  const state={enabled:false,csrf:null,intent:null,busy:false,map:null,mapMarker:null,
+    mapTimer:null,mapResize:null,mapStatus:'idle',editing:null,
+    confirmed:{Pickup:null,Dropoff:null},requestSeq:0};
+  const directions={up:[-1,0],down:[1,0],left:[0,-1],right:[0,1]};
+  const mapOrigin=[18.5103,73.9232]; // Viewport only, never a selected location.
   function message(text){const node=byId('mobilityStatus');if(node)node.textContent=text;}
+  function pointKind(mode){return mode==='Pickup'?'pickup':'drop-off';}
+  function toPoint(lat,lon){
+    if(lat===''||lon==='')return null;
+    lat=Number(lat);lon=Number(lon);
+    if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<6||lat>37||lon<68||lon>98)return null;
+    return {lat:Number(lat.toFixed(6)),lon:Number(lon.toFixed(6))};
+  }
+  function updateSave(){
+    const save=byId('mobilityCreate');
+    if(save)save.disabled=state.busy||!!state.editing||!state.confirmed.Pickup||!state.confirmed.Dropoff;
+  }
+  function updatePointRows(){
+    for(const mode of ['Pickup','Dropoff']){
+      const label=pointKind(mode);
+      byId('mobility'+mode+'Summary').textContent=state.confirmed[mode]?'Confirmed · Pinned location':'Not confirmed';
+      const button=byId('mobilityPick'+mode);
+      button.textContent=(state.confirmed[mode]?'Edit ':'Choose ')+label;
+      button.setAttribute('aria-expanded',String(state.editing?.mode===mode));
+    }
+    updateSave();
+  }
+  function stopMapTimer(){
+    if(state.mapTimer!==null)root.clearTimeout(state.mapTimer);
+    state.mapTimer=null;
+  }
+  function teardownMap(){
+    stopMapTimer();
+    state.mapResize?.disconnect();
+    state.mapResize=null;
+    const map=state.map;
+    state.map=null;
+    state.mapMarker=null;
+    if(map)map.remove();
+    byId('mobilityMap').hidden=true;
+  }
+  function closeEditor(restoreFocus=false){
+    const mode=state.editing?.mode;
+    state.editing=null;
+    state.mapStatus='idle';
+    teardownMap();
+    byId('mobilityMapEditor').hidden=true;
+    byId('mobilityMapNotice').textContent='';
+    for(const id of ['mobilityPickupLat','mobilityPickupLon']){
+      const input=byId(id);input.value='';input.disabled=true;
+    }
+    updatePointRows();
+    if(restoreFocus&&mode)byId('mobilityPick'+mode).focus();
+  }
   function clearLocations(){
-    for(const id of fields){const el=byId('mobility'+id[0].toUpperCase()+id.slice(1));if(el)el.value='';}
-    for(const m of Object.values(state.markers))m.remove();
-    state.markers={};
+    state.confirmed={Pickup:null,Dropoff:null};
+    closeEditor();
     for(const id of ['mobilityEarliest','mobilityLatest']){
       const el=byId(id);if(el)el.value='';
     }
@@ -108,7 +158,8 @@
   }
   function setBusy(value){
     state.busy=value;
-    for(const id of ['mobilityCreate','mobilityCancel','mobilitySearch']){
+    updateSave();
+    for(const id of ['mobilityCancel','mobilitySearch']){
       const button=byId(id);if(button)button.disabled=value;
     }
   }
@@ -123,6 +174,7 @@
     byId('mobilityActive').hidden=!active;
     byId('mobilityMatches').replaceChildren();
     if(active){
+      clearLocations();
       const dates=[state.intent.earliestDeparture,state.intent.latestDeparture]
         .map(x=>new Date(x).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}));
       byId('mobilityWindow').textContent=dates.join(' – ');
@@ -192,8 +244,8 @@
   function isCurrentRequest(epoch){return state.enabled && epoch===state.requestSeq;}
   function values(){
     const read=id=>byId(id)?.value ?? '';
-    return {pickupLat:read('mobilityPickupLat'),pickupLon:read('mobilityPickupLon'),
-      dropoffLat:read('mobilityDropoffLat'),dropoffLon:read('mobilityDropoffLon'),
+    return {pickupLat:state.confirmed.Pickup?.lat??'',pickupLon:state.confirmed.Pickup?.lon??'',
+      dropoffLat:state.confirmed.Dropoff?.lat??'',dropoffLon:state.confirmed.Dropoff?.lon??'',
       earliest:read('mobilityEarliest'),latest:read('mobilityLatest')};
   }
   async function post(path,body){
@@ -206,6 +258,9 @@
   }
   async function onCreate(event){
     event.preventDefault();if(state.busy||!state.enabled||state.intent)return;
+    if(state.editing||!state.confirmed.Pickup||!state.confirmed.Dropoff){
+      message('Confirm pickup and drop-off before saving your request.');return;
+    }
     let payload;
     try{payload=buildIntentPayload(values());}
     catch(err){message(err.message);return;}
@@ -244,30 +299,133 @@
     }catch(_){if(isCurrentRequest(epoch))message('Matching search failed. Try again later.');}
     finally{setBusy(false);}
   }
-  function chooseOnMap(mode){
-    const box=byId('mobilityMap');
-    if(!root.L){message('Map is unavailable. Enter coordinates manually.');return;}
-    box.hidden=false;state.mode=mode;
-    if(!state.map){
-      state.map=root.L.map(box).setView([18.5103,73.9232],12);
-      root.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
-        attribution:'© OpenStreetMap contributors',maxZoom:18
-      }).addTo(state.map);
-      state.map.on('click',event=>{
-        const kind=state.mode;if(!kind)return;
-        const point=event.latlng;
-        if(point.lat<6||point.lat>37||point.lng<68||point.lng>98){
-          message('Please select a location within India.');return;
-        }
-        byId('mobility'+kind+'Lat').value=point.lat.toFixed(6);
-        byId('mobility'+kind+'Lon').value=point.lng.toFixed(6);
-        if(state.markers[kind])state.markers[kind].remove();
-        state.markers[kind]=root.L.marker(point).addTo(state.map);
-        message(kind+' selected on map. Select the other location, then set your time window.');
-      });
+  function mapNotice(text){byId('mobilityMapNotice').textContent=text;}
+  function manualPoint(){
+    return toPoint(byId('mobilityPickupLat').value,byId('mobilityPickupLon').value);
+  }
+  function renderEditor(){
+    const {mode,candidate}=state.editing;
+    const failed=state.mapStatus==='failed';
+    const ready=state.mapStatus==='ready';
+    const manual=failed&&mode==='Pickup';
+    const label=pointKind(mode);
+    byId('mobilityMapEditor').classList.toggle('is-map-unavailable',failed);
+    byId('mobilityMap').hidden=failed;
+    byId('mobilityPositionTools').hidden=!ready;
+    byId('mobilityRetryMap').hidden=!failed;
+    byId('mobilityManualPickup').hidden=!manual;
+    for(const id of ['mobilityPickupLat','mobilityPickupLon'])byId(id).disabled=!manual;
+    const confirm=byId('mobilityConfirmPoint');
+    confirm.disabled=!(ready&&candidate)&&!(manual&&manualPoint());
+    confirm.textContent='Confirm '+label;
+    if(failed){
+      mapNotice(manual?'Map unavailable. Retry or enter pickup coordinates manually.':
+        'Map unavailable. Retry or go back. Drop-off must be chosen on a working map.');
+    }else if(!ready){
+      mapNotice('Loading map…');
+    }else{
+      mapNotice(candidate?'Pin preview selected. Confirm '+label+' to keep it.':
+        'Nothing selected yet. Choose a location to preview it.');
     }
-    root.setTimeout(()=>state.map?.invalidateSize(),0);
-    message('Click the map to choose '+(mode==='Pickup'?'your pickup':'your destination')+'. Exact points stay in this form until submitted.');
+  }
+  function pinIcon(mode){
+    return root.L.divIcon({className:'mobility-map-pin'+(mode==='Dropoff'?' is-dropoff':''),
+      html:mode==='Pickup'?'A':'B',iconSize:[30,30],iconAnchor:[15,15]});
+  }
+  function preview(point,focusMap=false){
+    if(!state.editing||state.mapStatus!=='ready')return;
+    if(!point){mapNotice('Choose a location within India.');return;}
+    state.editing.candidate=point;
+    const coords=[point.lat,point.lon];
+    if(state.mapMarker)state.mapMarker.setLatLng(coords);
+    else state.mapMarker=root.L.marker(coords,{icon:pinIcon(state.editing.mode),
+      interactive:false,keyboard:false}).addTo(state.map);
+    // Keep keyboard/tap nudge visible without attaching selection to map movement.
+    if(focusMap){
+      const pixel=state.map.latLngToContainerPoint(coords);
+      const size=state.map.getSize();
+      if(pixel.x<20||pixel.y<20||pixel.x>size.x-20||pixel.y>size.y-20)
+        state.map.panTo(coords,{animate:false});
+    }
+    renderEditor();
+  }
+  function nudge(direction){
+    if(!state.editing||state.mapStatus!=='ready'||!directions[direction])return;
+    const c=state.editing.candidate;
+    const start=state.map.project(c?[c.lat,c.lon]:state.map.getCenter());
+    const [dy,dx]=directions[direction];
+    const moved=state.map.unproject([start.x+dx*16,start.y+dy*16]);
+    preview(toPoint(moved.lat,moved.lng),true);
+  }
+  function markMapUnavailable(){
+    if(!state.editing)return;
+    stopMapTimer();
+    state.mapStatus='failed';
+    renderEditor();
+  }
+  function loadPickerMap(){
+    teardownMap();
+    const box=byId('mobilityMap');
+    state.mapStatus='loading';
+    renderEditor();
+    if(!root.L){markMapUnavailable();return;}
+    try{
+      const map=root.L.map(box,{keyboard:false,scrollWheelZoom:false,minZoom:4,maxZoom:18});
+      state.map=map;
+      const current=state.editing.candidate;
+      map.setView(current?[current.lat,current.lon]:mapOrigin,current?14:12);
+      const otherMode=state.editing.mode==='Pickup'?'Dropoff':'Pickup';
+      const other=state.confirmed[otherMode];
+      if(other)root.L.marker([other.lat,other.lon],{
+        icon:pinIcon(otherMode),interactive:false,keyboard:false}).addTo(map);
+      if(current)state.mapMarker=root.L.marker([current.lat,current.lon],{
+        icon:pinIcon(state.editing.mode),interactive:false,keyboard:false}).addTo(map);
+      map.on('click',event=>{if(state.map===map)preview(toPoint(event.latlng.lat,event.latlng.lng));});
+      const layer=root.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+        attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        maxZoom:18
+      });
+      const waitForTiles=()=>{
+        if(state.map!==map||state.mapStatus==='failed')return;
+        state.mapStatus='loading';renderEditor();stopMapTimer();
+        state.mapTimer=root.setTimeout(()=>{if(state.map===map)markMapUnavailable();},8000);
+      };
+      layer.on('loading',waitForTiles);
+      layer.on('tileerror',()=>{if(state.map===map)markMapUnavailable();});
+      layer.on('load',()=>{
+        if(state.map!==map||state.mapStatus==='failed')return;
+        stopMapTimer();state.mapStatus='ready';renderEditor();
+      });
+      waitForTiles();layer.addTo(map);
+      if(typeof root.ResizeObserver==='function'){
+        state.mapResize=new root.ResizeObserver(()=>{
+          if(state.map===map&&state.mapStatus!=='failed')map.invalidateSize({pan:false});
+        });
+        state.mapResize.observe(box);
+      }
+    }catch(_){markMapUnavailable();}
+  }
+  function chooseOnMap(mode){
+    if(!state.enabled||state.busy||state.intent)return;
+    if(state.editing?.mode===mode){byId('mobilityMapTitle').focus();return;}
+    if(state.editing)closeEditor();
+    const saved=state.confirmed[mode];
+    state.editing={mode,candidate:saved?{...saved}:null};
+    byId('mobilityMapEditor').hidden=false;
+    byId('mobilityMapTitle').textContent='Set your '+pointKind(mode);
+    updatePointRows();
+    loadPickerMap();
+    byId('mobilityMapTitle').focus();
+  }
+  function confirmPoint(){
+    if(!state.editing||state.busy||!state.enabled)return;
+    const {mode,candidate}=state.editing;
+    const point=state.mapStatus==='ready'?candidate:
+      state.mapStatus==='failed'&&mode==='Pickup'?manualPoint():null;
+    if(!point)return;
+    state.confirmed[mode]={...point};
+    closeEditor(true);
+    message((mode==='Pickup'?'Pickup':'Drop-off')+' confirmed. Your request has not been saved.');
   }
   function boot(){
     if(!byId('mobilityIntentPanel'))return;
@@ -277,13 +435,37 @@
     byId('mobilityRefresh').addEventListener('click',refresh);
     byId('mobilityPickPickup').addEventListener('click',()=>chooseOnMap('Pickup'));
     byId('mobilityPickDropoff').addEventListener('click',()=>chooseOnMap('Dropoff'));
+    byId('mobilityConfirmPoint').addEventListener('click',confirmPoint);
+    byId('mobilityDiscardPoint').addEventListener('click',()=>closeEditor(true));
+    byId('mobilityRetryMap').addEventListener('click',()=>{
+      if(!state.editing||state.mapStatus!=='failed')return;
+      loadPickerMap();
+      byId('mobilityMapTitle').focus();
+    });
+    for(const id of ['mobilityPickupLat','mobilityPickupLon'])
+      byId(id).addEventListener('input',()=>{if(state.editing)renderEditor();});
+    for(const button of byId('mobilityMapEditor').querySelectorAll('[data-mobility-direction]'))
+      button.addEventListener('click',()=>nudge(button.dataset.mobilityDirection));
+    byId('mobilityMap').addEventListener('keydown',event=>{
+      const key=event.key.slice(5).toLowerCase();
+      if(event.target!==byId('mobilityMap')||!event.key.startsWith('Arrow')||!directions[key])return;
+      event.preventDefault();
+      nudge(key);
+    });
+    byId('mobilityMapEditor').addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();closeEditor(true);}
+    });
     byId('offerMobilityOptIn')?.addEventListener('change',event=>{
       const enabled=state.enabled&&event.currentTarget.checked;
       byId('offerMobilityFields').hidden=!enabled;
       if(!enabled)clearDriverRoute();
     });
     byId('offerRideForm')?.addEventListener('reset',()=>root.setTimeout(clearDriverRoute,0));
-    root.addEventListener('campuspool:session-changed',refresh);
+    root.addEventListener('campuspool:session-changed',()=>{
+      clearLocations();
+      refresh();
+    });
+    updatePointRows();
     refresh();
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);
