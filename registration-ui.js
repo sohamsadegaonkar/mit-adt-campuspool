@@ -18,14 +18,21 @@
   function contactsDirty(){
     return !!draft&&(value('resumeEmail').toLowerCase()!==draft.email||value('resumePhone')!==draft.phone);
   }
+  function contactMessage(state){
+    if(!state)return 'Enter your university email and mobile number to start, or recover an existing registration.';
+    if(state.emailVerified&&state.phoneVerified)return 'Both contacts are verified. Complete your profile to activate your account.';
+    if(state.emailVerified)return 'Email verified. Verify your mobile number to continue.';
+    if(state.phoneVerified)return 'Mobile verified. Verify your university email to continue.';
+    return 'Contacts saved. Choose email or mobile to verify first.';
+  }
   function controls(){
     const dirty=contactsDirty();
     for(const button of buttons)button.disabled=busy;
     el('resumeFinalize').disabled=busy||dirty||!draft?.emailVerified||!draft?.phoneVerified;
     for(const [channel,verified] of [['Email',draft?.emailVerified],['Phone',draft?.phoneVerified]]){
-      el('resumeSend'+channel).disabled=busy||dirty||!!verified;
-      el('resumeVerify'+channel).disabled=busy||dirty||!!verified;
-      el('resume'+channel+'Code').disabled=busy||dirty||!!verified;
+      el('resumeSend'+channel).disabled=busy||dirty||!draft||!!verified;
+      el('resumeVerify'+channel).disabled=busy||dirty||!draft||!!verified;
+      el('resume'+channel+'Code').disabled=busy||dirty||!draft||!!verified;
     }
     panel.setAttribute('aria-busy',String(busy));
   }
@@ -59,6 +66,7 @@
   function clearSensitive(){
     for(const id of ['resumeEmail','resumePhone','resumeEmailCode','resumePhoneCode','resumeName','resumeRecoveryTarget','resumeRecoveryCode'])
       el(id).value='';
+    for(const id of ['resumeEmail','resumePhone'])el(id).removeAttribute('aria-invalid');
     draft=null;
   }
   function setMode(next){
@@ -98,8 +106,13 @@
         if(revision!==generation)return;
         show('resumeRegistrationDetails',true);
         render(state);
-        say(state?'Your saved verification progress is ready.':'Save your contacts to begin, or recover an existing registration.');
-        el(state?'resumeName':'resumeEmail').focus();
+        say(contactMessage(state));
+        const next=!state?'resumeEmail':state.emailVerified&&state.phoneVerified?'resumeName':
+          state.emailVerified?'resumeSendPhone':state.phoneVerified?'resumeSendEmail':'resumeVerification';
+        busy=false;controls();
+        const target=el(next);
+        if(next==='resumeVerification')target.setAttribute('tabindex','-1');
+        target.focus();
       }catch(e){
         if(revision===generation)say('Could not load registration. Switch tabs and try again.');
       }finally{if(revision===generation){busy=false;controls();}}
@@ -121,13 +134,29 @@
     });
   }
   for(const id of ['resumeEmail','resumePhone'])el(id).addEventListener('input',()=>{
+    el(id).removeAttribute('aria-invalid');
     controls();
     if(contactsDirty())say('Save changed contacts before requesting or verifying another code.');
   });
+  function enterContacts(){
+    const email=value('resumeEmail'),phone=value('resumePhone');
+    const invalidEmail=!email||el('resumeEmail').validity.typeMismatch;
+    const invalidPhone=!/^[0-9]{10}$/.test(phone);
+    el('resumeEmail').setAttribute('aria-invalid',String(invalidEmail));
+    el('resumePhone').setAttribute('aria-invalid',String(invalidPhone));
+    if(invalidEmail||invalidPhone){
+      say(invalidEmail?'Enter your university email.':'Enter your 10-digit mobile number.');
+      el(invalidEmail?'resumeEmail':'resumePhone').focus();
+      return null;
+    }
+    return {email,phone};
+  }
   const emailBody=()=>({email:draft.email,phone:draft.phone});
   action('resumeSaveContacts',async active=>{
-    const data=await request(draft?'registration-contacts':'registration-start',{email:value('resumeEmail'),phone:value('resumePhone')});
-    if(active()){render(data.registration);say('Contacts saved. Verify either pending contact.');}
+    const contacts=enterContacts();
+    if(!contacts)return;
+    const data=await request(draft?'registration-contacts':'registration-start',contacts);
+    if(active()){render(data.registration);say(contactMessage(data.registration));}
   });
   action('resumeSendEmail',async active=>{
     await request('send-email-otp',emailBody());
@@ -139,11 +168,11 @@
   });
   action('resumeVerifyEmail',async active=>{
     const data=await request('verify-email-otp',{email:draft.email,otp:value('resumeEmailCode'),isLoginFlow:false});
-    if(active()){render(data.registration);say('Email verified. Your progress is saved.');}
+    if(active()){render(data.registration);say(contactMessage(data.registration));}
   });
   action('resumeVerifyPhone',async active=>{
     const data=await request('verify-phone-otp',{phone:draft.phone,otp:value('resumePhoneCode')});
-    if(active()){render(data.registration);say('Mobile verified. Your progress is saved.');}
+    if(active()){render(data.registration);say(contactMessage(data.registration));}
   });
   action('resumeRecoverySend',async active=>{
     await request('registration-recovery-request',{channel:value('resumeRecoveryChannel'),target:value('resumeRecoveryTarget')});
@@ -153,7 +182,7 @@
     const data=await request('registration-recovery-verify',{channel:value('resumeRecoveryChannel'),target:value('resumeRecoveryTarget'),otp:value('resumeRecoveryCode')});
     if(active()){
       el('resumeRecoveryCode').value='';el('resumeRecoveryTarget').value='';
-      render(data.registration);say('Saved registration recovered. Continue with the pending steps.');
+      render(data.registration);say(contactMessage(data.registration));
     }
   });
   action('resumeFinalize',async active=>{
