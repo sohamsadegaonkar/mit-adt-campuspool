@@ -244,3 +244,49 @@ body .driver-live-marker { background: #171717; color: #fff; border: 0; box-shad
   .commute-actions > button { flex-basis: 140px; }
   .commute-intro p { margin-top: 10px; }
 }
+
+/* R05 rider picker only. Live Leaflet tiles replace the design's schematic map. */
+.mobility-point-grid { display: grid; gap: 8px; }
+.mobility-point-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  min-width: 0; padding: 9px 12px; border-radius: 13px; border: 1px solid #bacbbb;
+  background: #fff; color: #171c17; line-height: 1.35;
+}
+.mobility-point-row p { color: #46534a; font-size: .8rem; }
+.mobility-point-row .cp-button { padding-inline: 10px; }
+.mobility-point-badge, .mobility-map-pin {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  color: #171c17; background: #c9f654; font-weight: 800;
+}
+.mobility-point-row:nth-child(2) .mobility-point-badge, .mobility-map-pin.is-dropoff { color: #fff; background: #22583a; }
+.mobility-map-editor {
+  --picker-border: #bacbbb;
+  display: grid; gap: 14px; padding: 12px; border-radius: 16px;
+  border: 1px solid var(--picker-border); background: #f7f8f1; color: #171c17;
+}
+.mobility-map-editor [hidden], .mobility-map-editor[hidden] { display: none !important; }
+#mobilityMap {
+  width: 100%; min-width: 0; height: clamp(245px, 45vh, 430px);
+  border: 2px solid #486654; border-radius: 15px; z-index: 0;
+}
+#mobilityMap .leaflet-control-attribution { max-width: calc(100% - 10px); white-space: normal; }
+#mobilityMap .mobility-map-pin { border: 3px solid #fff; font-size: .9rem; pointer-events: none; }
+.mobility-map-actions { min-width: 0; display: grid; align-content: start; gap: 10px; }
+.mobility-map-actions h4 { font-size: clamp(1.15rem, 3vw, 1.55rem); font-weight: 800; line-height: 1.2; }
+.mobility-map-actions p { color: #46534a; font-size: .875rem; line-height: 1.4; }
+.mobility-map-actions .cp-button { min-height: 44px; }
+.mobility-map-actions .cp-button-primary { background: #c9f654; border-color: #c9f654; }
+.mobility-map-actions .cp-button-primary:hover:not(:disabled) { background: #b5e346; }
+.mobility-nudge { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.mobility-nudge .cp-button { min-width: 44px; padding: 5px; font-size: 1.2rem; }
+.mobility-confirm-actions, .mobility-manual-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mobility-confirm-actions button { white-space: normal; padding-inline: 7px; }
+.mobility-manual-fields { margin-top: 8px; }
+.mobility-manual-fields label { font-weight: 650; font-size: .8rem; }
+.mobility-manual-fields input {
+  display: block; width: 100%; background: #fff; min-height: 44px;
+  border: 1px solid var(--picker-border); border-radius: 10px; padding-inline: 8px; color: #171c17;
+}
+@media (min-width: 900px) {
+  .mobility-map-editor:not(.is-map-unavailable) { grid-template-columns: minmax(0, 1.65fr) minmax(230px, 1fr); }
+}

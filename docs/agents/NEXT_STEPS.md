@@ -362,3 +362,9 @@ Review the exact [Twilio staging signup candidate](tasks/2026-11-30-twilio-verif
 ## PR #82 — exact-head cooldown review gate
 
 S2: review the corrected contact-wide cooldown and its disposable CI, particularly cross-purpose email, failed/uncertain sends, and the independent request and attempt limits. Do not merge or deploy while the exact revision is unapproved. After approval, reverify the baseline and staging-only rollout/rollback gates before starting live signup QA. [Task](tasks/2026-11-30-twilio-verify-staging-signup.md).
+
+### Rider map-only candidate: next independent action (2026-12-02 UTC)
+
+S2 reviews the exact submitted branch revision for [R05 map-only](tasks/2026-12-02-rider-drop-pin-map.md); S1 owns corrections. Check separate A/B confirmation, exact cancel restoration after zoom/resize, keyboard/tap placement, pickup-only tile failure fallback and unchanged request payload. Use only local/disposable fixtures. Keep real autocomplete, live QA, merge, deployment and release outside this task.
+
+For rider picker draft #83, verify the corrected head's full disposable browser CI and have S2 review only that immutable head. Do not review or integrate the superseded fixture-failing revision.
