@@ -18,6 +18,25 @@ async function mockRiderMap(page,{onlyTiles=false}={}){
 
 // Make definite picks near the synthetic driver ride endpoints using the real
 // Leaflet viewport at zoom 10. Desktop and mobile get the same actual points.
+function waitRiderMapReady(page){
+  return expect(page.locator('[data-mobility-direction="right"]')).toHaveAttribute('aria-disabled','false');
+}
+function readFixturePin(page,label,mapKey){
+  return page.evaluate(({label,mapKey})=>{
+    const map=window[mapKey],guide=document.getElementById('mobilityCenterPin');
+    if(!guide.hidden&&guide.textContent===label){
+      const {lat,lng}=map.getCenter();
+      return {lat:Number(lat.toFixed(6)),lon:Number(lng.toFixed(6))};
+    }
+    let point=null;
+    map.eachLayer(layer=>{
+      if(layer.options?.icon?.options?.html===label){
+        const {lat,lng}=layer.getLatLng();point={lat,lon:lng};
+      }
+    });
+    return point;
+  },{label,mapKey});
+}
 async function chooseDefaultMapPoints(page){
   await page.evaluate(()=>{
     if(window.mobilityFixtureMapHook)return;
@@ -30,7 +49,7 @@ async function chooseDefaultMapPoints(page){
     ['Pickup','pickup',[18.512,73.925]],['Dropoff','drop-off',[18.467,74.019]]
   ]){
     await page.locator('#mobilityPick'+id).click();
-    await expect(page.locator('#mobilityPositionTools')).toBeVisible();
+    await waitRiderMapReady(page);
     const map=page.locator('#mobilityMap');
     const position=await page.evaluate(coords=>{
       const fixtureMap=window.mobilityFixtureMap;
@@ -38,9 +57,9 @@ async function chooseDefaultMapPoints(page){
       const {x,y}=fixtureMap.latLngToContainerPoint(coords);
       return {x,y};
     },coords);
-    await expect(page.locator('#mobilityPositionTools')).toBeVisible();
+    await waitRiderMapReady(page);
     await map.click({position});
     await page.getByRole('button',{name:'Confirm '+kind}).click();
   }
 }
-module.exports={mockRiderMap,chooseDefaultMapPoints};
+module.exports={mockRiderMap,chooseDefaultMapPoints,waitRiderMapReady,readFixturePin};

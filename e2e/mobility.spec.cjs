@@ -2,7 +2,7 @@
 // Real browser tests. No real student data, live OTP provider, Render or Supabase.
 const {test,expect}=require('@playwright/test');
 const {pool,seed,clear,openAs,api,future,localInput,seedRide}=require('./mobility-fixtures.cjs');
-const {mockRiderMap,chooseDefaultMapPoints}=require('./mobility-map-fixture.cjs');
+const {mockRiderMap,chooseDefaultMapPoints,waitRiderMapReady,readFixturePin}=require('./mobility-map-fixture.cjs');
 
 let fixture;
 test.beforeEach(async({page})=>{await mockRiderMap(page);fixture=await seed();});
@@ -229,7 +229,7 @@ test('map preview is not a confirmed point and logout clears the rider picker',a
   await expect(page.locator('#mobilityIntentPanel')).toBeVisible();
   expect(tileRequests).toBe(0);
   await page.locator('#mobilityPickPickup').click();
-  await expect(page.locator('#mobilityPositionTools')).toBeVisible();
+  await waitRiderMapReady(page);
   await page.getByRole('button',{name:'Move pin east'}).click();
   await expect(page.locator('#mobilityPickupSummary')).toHaveText('Not confirmed');
   await expect(page.locator('#mobilityCreate')).toBeDisabled();
@@ -238,7 +238,7 @@ test('map preview is not a confirmed point and logout clears the rider picker',a
   await expect(page.locator('#mobilityPickPickup')).toBeFocused();
   await expect.poll(()=>tileRequests).toBeGreaterThan(0);
   await page.locator('#mobilityPickDropoff').click();
-  await expect(page.locator('#mobilityPositionTools')).toBeVisible();
+  await waitRiderMapReady(page);
   await page.locator('#mobilityMap').press('ArrowDown');
   await page.getByRole('button',{name:'Cancel edit'}).click();
   await expect(page.locator('#mobilityDropoffSummary')).toHaveText('Not confirmed');
@@ -256,35 +256,29 @@ test('resize and zoom preserve a confirmed drop-off, and cancelling a move saves
       if(this.getContainer().id==='mobilityMap')window.mobilityTestMap=this;
     });
   });
-  const getPin=label=>page.evaluate(label=>{
-    let pin=null;
-    window.mobilityTestMap.eachLayer(layer=>{
-      if(layer.options?.icon?.options?.html===label){
-        const {lat,lng}=layer.getLatLng();pin={lat,lon:lng};
-      }
-    });
-    return pin;
-  },label);
+  const getPin=label=>readFixturePin(page,label,'mobilityTestMap');
   await fillIntent(page);
   await page.locator('#mobilityPickDropoff').click();
-  await expect(page.locator('#mobilityPositionTools')).toBeVisible();
+  await waitRiderMapReady(page);
   const dropoff=await getPin('B');
   expect(dropoff).not.toBeNull();
   const viewport=page.viewportSize();
   await page.setViewportSize({width:viewport.width>900?390:1050,height:viewport.height});
-  await expect(page.locator('#mobilityPositionTools')).toBeVisible();
+  await waitRiderMapReady(page);
   expect(await getPin('B')).toEqual(dropoff);
   const map=page.locator('#mobilityMap');
   const zoom=await page.evaluate(()=>window.mobilityTestMap.getZoom());
   await map.getByRole('button',{name:'Zoom out'}).click();
   await page.waitForFunction(expected=>window.mobilityTestMap.getZoom()===expected,zoom-1);
-  await expect(page.locator('#mobilityPositionTools')).toBeVisible();
+  await waitRiderMapReady(page);
   expect(await getPin('B')).toEqual(dropoff);
   await map.focus();
   await page.keyboard.press('ArrowDown');
+  await waitRiderMapReady(page);
   const keyboardPreview=await getPin('B');
   expect(keyboardPreview).not.toEqual(dropoff);
   await page.getByRole('button',{name:'Move pin east'}).click();
+  await waitRiderMapReady(page);
   expect(await getPin('B')).not.toEqual(keyboardPreview);
   await expect(page.locator('#mobilityCreate')).toBeDisabled();
   await page.getByRole('button',{name:'Cancel edit'}).click();
@@ -316,7 +310,7 @@ test('tile outage allows invalid-checked manual pickup but no raw drop-off',asyn
   await expect(page.locator('#mobilityCreate')).toBeDisabled();
   await page.unroute(tiles,failTile);
   await page.getByRole('button',{name:'Retry map'}).click();
-  await expect(page.locator('#mobilityPositionTools')).toBeVisible();
+  await waitRiderMapReady(page);
   await page.getByRole('button',{name:'Move pin east'}).click();
   await page.getByRole('button',{name:'Confirm drop-off'}).click();
   await expect(page.locator('#mobilityPickupSummary')).toContainText('Confirmed');

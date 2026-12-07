@@ -426,17 +426,20 @@
             </div>
           </div>
           <section id="mobilityMapEditor" class="mobility-map-editor" aria-labelledby="mobilityMapTitle" hidden>
-            <div id="mobilityMap" hidden role="region" tabindex="0" aria-label="Rider pin map" aria-describedby="mobilityMapHelp"></div>
+            <div id="mobilityMapViewport" style="position:relative;min-width:0" hidden>
+              <div id="mobilityMap" role="region" tabindex="0" aria-label="Rider pin map" aria-describedby="mobilityMapHelp"></div>
+              <span id="mobilityCenterPin" class="mobility-map-pin" style="position:absolute;left:50%;top:50%;z-index:1;transform:translate(-50%,-50%);pointer-events:none;border:3px solid #fff" aria-hidden="true" hidden></span>
+            </div>
             <div class="mobility-map-actions">
               <h4 id="mobilityMapTitle" tabindex="-1"></h4>
               <p id="mobilityMapNotice" role="status" aria-live="polite" aria-atomic="true"></p>
               <div id="mobilityPositionTools" hidden>
-                <p id="mobilityMapHelp">Tap a spot to preview it. You can also use the direction buttons or focus the map and press an arrow key. Panning and zooming do not move the pin.</p>
+                <p id="mobilityMapHelp">Drag the map beneath the centre pin, tap a spot, or use the direction buttons to preview a point. You can also focus the map and use the arrow keys. Confirm to keep the point. Zooming and resizing do not select a point.</p>
                 <div class="mobility-nudge" aria-label="Move preview pin" role="group">
-                  <button type="button" class="cp-button cp-button-secondary" data-mobility-direction="up" aria-label="Move pin north">↑</button>
-                  <button type="button" class="cp-button cp-button-secondary" data-mobility-direction="left" aria-label="Move pin west">←</button>
-                  <button type="button" class="cp-button cp-button-secondary" data-mobility-direction="right" aria-label="Move pin east">→</button>
-                  <button type="button" class="cp-button cp-button-secondary" data-mobility-direction="down" aria-label="Move pin south">↓</button>
+                  <button type="button" class="cp-button cp-button-secondary" aria-disabled="true" data-mobility-direction="up" aria-label="Move pin north">↑</button>
+                  <button type="button" class="cp-button cp-button-secondary" aria-disabled="true" data-mobility-direction="left" aria-label="Move pin west">←</button>
+                  <button type="button" class="cp-button cp-button-secondary" aria-disabled="true" data-mobility-direction="right" aria-label="Move pin east">→</button>
+                  <button type="button" class="cp-button cp-button-secondary" aria-disabled="true" data-mobility-direction="down" aria-label="Move pin south">↓</button>
                 </div>
               </div>
               <button id="mobilityRetryMap" type="button" class="cp-button cp-button-secondary" hidden>Retry map</button>

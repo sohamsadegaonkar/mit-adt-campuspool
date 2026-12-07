@@ -67,7 +67,7 @@
   root.CampusPoolMobilityBuildRoute=buildDriverRouteInput;
   const document=root.document;
   const byId=id=>document.getElementById(id);
-  const state={enabled:false,csrf:null,intent:null,busy:false,map:null,mapMarker:null,
+  const state={enabled:false,csrf:null,intent:null,busy:false,map:null,
     mapTimer:null,mapResize:null,mapStatus:'idle',editing:null,
     confirmed:{Pickup:null,Dropoff:null},requestSeq:0};
   const directions={up:[-1,0],down:[1,0],left:[0,-1],right:[0,1]};
@@ -104,9 +104,8 @@
     state.mapResize=null;
     const map=state.map;
     state.map=null;
-    state.mapMarker=null;
     if(map)map.remove();
-    byId('mobilityMap').hidden=true;
+    byId('mobilityMapViewport').hidden=true;
   }
   function closeEditor(restoreFocus=false){
     const mode=state.editing?.mode;
@@ -152,7 +151,7 @@
       byId('mobilityActive').hidden=true;
       byId('mobilityIntentForm').hidden=false;
       if(state.map){state.map.remove();state.map=null;state.mode=null;}
-      byId('mobilityMap').hidden=true;
+      byId('mobilityMapViewport').hidden=true;
       message('');
     }
   }
@@ -303,27 +302,41 @@
   function manualPoint(){
     return toPoint(byId('mobilityPickupLat').value,byId('mobilityPickupLon').value);
   }
+  function nudgeButtons(){
+    return byId('mobilityPositionTools').querySelectorAll('[data-mobility-direction]');
+  }
   function renderEditor(){
-    const {mode,candidate}=state.editing;
+    const {mode,candidate,dragging}=state.editing;
     const failed=state.mapStatus==='failed';
     const ready=state.mapStatus==='ready';
+    const available=ready&&!dragging;
     const manual=failed&&mode==='Pickup';
     const label=pointKind(mode);
     byId('mobilityMapEditor').classList.toggle('is-map-unavailable',failed);
-    byId('mobilityMap').hidden=failed;
-    byId('mobilityPositionTools').hidden=!ready;
+    byId('mobilityMapViewport').hidden=failed;
+    const guide=byId('mobilityCenterPin');
+    guide.hidden=failed||(!candidate&&!dragging);
+    guide.textContent=mode==='Pickup'?'A':'B';
+    guide.classList.toggle('is-dropoff',mode==='Dropoff');
+    byId('mobilityPositionTools').hidden=failed;
+    for(const button of nudgeButtons())button.setAttribute('aria-disabled',String(!available));
     byId('mobilityRetryMap').hidden=!failed;
     byId('mobilityManualPickup').hidden=!manual;
     for(const id of ['mobilityPickupLat','mobilityPickupLon'])byId(id).disabled=!manual;
     const confirm=byId('mobilityConfirmPoint');
-    confirm.disabled=!(ready&&candidate)&&!(manual&&manualPoint());
+    const blocksConfirm=!(available&&candidate)&&!(manual&&manualPoint());
+    if(!failed&&!ready&&blocksConfirm&&!confirm.disabled&&document.activeElement===confirm){
+      state.editing.loadingFocus=true;
+      byId('mobilityMapTitle').focus();
+    }
+    confirm.disabled=blocksConfirm;
     confirm.textContent='Confirm '+label;
     if(failed){
       mapNotice(manual?'Map unavailable. Retry or enter pickup coordinates manually.':
         'Map unavailable. Retry or go back. Drop-off must be chosen on a working map.');
     }else if(!ready){
       mapNotice('Loading map…');
-    }else{
+    }else if(!dragging){
       mapNotice(candidate?'Pin preview selected. Confirm '+label+' to keep it.':
         'Nothing selected yet. Choose a location to preview it.');
     }
@@ -332,74 +345,118 @@
     return root.L.divIcon({className:'mobility-map-pin'+(mode==='Dropoff'?' is-dropoff':''),
       html:mode==='Pickup'?'A':'B',iconSize:[30,30],iconAnchor:[15,15]});
   }
-  function preview(point,focusMap=false){
-    if(!state.editing||state.mapStatus!=='ready')return;
+  function syncMapCenter(map,edit){
+    if(state.map!==map||state.editing!==edit||edit.dragging||edit.recentring||
+       state.mapStatus==='failed')return;
+    const target=edit.candidate?[edit.candidate.lat,edit.candidate.lon]:mapOrigin;
+    const center=map.getCenter();
+    if(Math.abs(center.lat-target[0])<1e-7&&Math.abs(center.lng-target[1])<1e-7)return;
+    // Generic map events reconcile the viewport to the recorded point; they
+    // never create or mutate that point. Guard nested setView events.
+    edit.recentring=true;
+    try{map.setView(target,map.getZoom(),{animate:false,reset:true});}
+    finally{edit.recentring=false;}
+  }
+  function preview(point){
+    const edit=state.editing,map=state.map;
+    if(!edit||!map||edit.dragging||state.mapStatus!=='ready')return;
     if(!point){mapNotice('Choose a location within India.');return;}
-    state.editing.candidate=point;
-    const coords=[point.lat,point.lon];
-    if(state.mapMarker)state.mapMarker.setLatLng(coords);
-    else state.mapMarker=root.L.marker(coords,{icon:pinIcon(state.editing.mode),
-      interactive:false,keyboard:false}).addTo(state.map);
-    // Keep keyboard/tap nudge visible without attaching selection to map movement.
-    if(focusMap){
-      const pixel=state.map.latLngToContainerPoint(coords);
-      const size=state.map.getSize();
-      if(pixel.x<20||pixel.y<20||pixel.x>size.x-20||pixel.y>size.y-20)
-        state.map.panTo(coords,{animate:false});
-    }
+    edit.candidate=point;
+    syncMapCenter(map,edit);
     renderEditor();
   }
   function nudge(direction){
-    if(!state.editing||state.mapStatus!=='ready'||!directions[direction])return;
+    if(!state.editing||state.editing.dragging||state.mapStatus!=='ready'||!directions[direction])return;
     const c=state.editing.candidate;
-    const start=state.map.project(c?[c.lat,c.lon]:state.map.getCenter());
+    const start=state.map.project(c?[c.lat,c.lon]:mapOrigin);
     const [dy,dx]=directions[direction];
     const moved=state.map.unproject([start.x+dx*16,start.y+dy*16]);
-    preview(toPoint(moved.lat,moved.lng),true);
+    preview(toPoint(moved.lat,moved.lng));
   }
   function markMapUnavailable(){
-    if(!state.editing)return;
+    const edit=state.editing;
+    if(!edit||state.mapStatus==='failed')return;
+    const active=document.activeElement;
+    const tools=byId('mobilityPositionTools');
+    const title=byId('mobilityMapTitle');
+    const retry=byId('mobilityRetryMap');
+    const confirm=byId('mobilityConfirmPoint');
+    if([...nudgeButtons()].includes(active))edit.returnNudge=active;
+    const recoverFocus=tools.contains(active)||byId('mobilityMapViewport').contains(active)||
+      (active===title&&(edit.retrying||edit.loadingFocus))||active===confirm;
     stopMapTimer();
+    edit.dragging=false;
+    edit.retrying=false;
+    edit.loadingFocus=false;
     state.mapStatus='failed';
     renderEditor();
+    if(recoverFocus)retry.focus();
   }
   function loadPickerMap(){
+    const edit=state.editing;
     teardownMap();
     const box=byId('mobilityMap');
     state.mapStatus='loading';
     renderEditor();
     if(!root.L){markMapUnavailable();return;}
     try{
-      const map=root.L.map(box,{keyboard:false,scrollWheelZoom:false,minZoom:4,maxZoom:18});
+      // No kinetic pan: dragend is the actual final displayed centre.
+      const map=root.L.map(box,{keyboard:false,scrollWheelZoom:false,inertia:false,
+        boxZoom:false,doubleClickZoom:'center',touchZoom:'center',
+        trackResize:typeof root.ResizeObserver!=='function',minZoom:4,maxZoom:18});
       state.map=map;
-      const current=state.editing.candidate;
+      const current=edit.candidate;
+      const sameEdit=()=>state.map===map&&state.editing===edit;
       map.setView(current?[current.lat,current.lon]:mapOrigin,current?14:12);
-      const otherMode=state.editing.mode==='Pickup'?'Dropoff':'Pickup';
+      const otherMode=edit.mode==='Pickup'?'Dropoff':'Pickup';
       const other=state.confirmed[otherMode];
       if(other)root.L.marker([other.lat,other.lon],{
         icon:pinIcon(otherMode),interactive:false,keyboard:false}).addTo(map);
-      if(current)state.mapMarker=root.L.marker([current.lat,current.lon],{
-        icon:pinIcon(state.editing.mode),interactive:false,keyboard:false}).addTo(map);
-      map.on('click',event=>{if(state.map===map)preview(toPoint(event.latlng.lat,event.latlng.lng));});
+      map.on('click',event=>{if(sameEdit())preview(toPoint(event.latlng.lat,event.latlng.lng));});
+      map.on('dragstart',()=>{
+        if(!sameEdit()||state.mapStatus!=='ready')return;
+        edit.dragging=true;
+        renderEditor();
+      });
+      map.on('dragend',()=>{
+        if(!sameEdit()||!edit.dragging)return;
+        edit.dragging=false;
+        // Landing elsewhere is explicit only after Leaflet's user drag pair.
+        const landed=map.getCenter();
+        const point=toPoint(landed.lat,landed.lng);
+        if(point&&state.mapStatus!=='failed')edit.candidate=point;
+        syncMapCenter(map,edit);
+        renderEditor();
+        if(!point&&state.mapStatus==='ready')mapNotice('Choose a location within India.');
+      });
+      map.on('moveend',()=>syncMapCenter(map,edit));
       const layer=root.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
         attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        maxZoom:18
+        maxZoom:18,updateWhenIdle:true
       });
       const waitForTiles=()=>{
-        if(state.map!==map||state.mapStatus==='failed')return;
+        if(!sameEdit()||state.mapStatus==='failed')return;
         state.mapStatus='loading';renderEditor();stopMapTimer();
-        state.mapTimer=root.setTimeout(()=>{if(state.map===map)markMapUnavailable();},8000);
+        state.mapTimer=root.setTimeout(()=>{if(sameEdit())markMapUnavailable();},8000);
       };
       layer.on('loading',waitForTiles);
-      layer.on('tileerror',()=>{if(state.map===map)markMapUnavailable();});
+      layer.on('tileerror',()=>{if(sameEdit())markMapUnavailable();});
       layer.on('load',()=>{
-        if(state.map!==map||state.mapStatus==='failed')return;
+        if(!sameEdit()||state.mapStatus==='failed')return;
         stopMapTimer();state.mapStatus='ready';renderEditor();
+        const confirm=byId('mobilityConfirmPoint');
+        const restore=document.activeElement===byId('mobilityMapTitle')&&
+          ((edit.retrying&&edit.returnNudge)||(edit.loadingFocus&&!confirm.disabled&&confirm));
+        edit.retrying=false;edit.returnNudge=null;edit.loadingFocus=false;
+        if(restore)restore.focus();
       });
       waitForTiles();layer.addTo(map);
       if(typeof root.ResizeObserver==='function'){
         state.mapResize=new root.ResizeObserver(()=>{
-          if(state.map===map&&state.mapStatus!=='failed')map.invalidateSize({pan:false});
+          if(sameEdit()&&state.mapStatus!=='failed'){
+            map.invalidateSize({pan:true,animate:false});
+            syncMapCenter(map,edit);
+          }
         });
         state.mapResize.observe(box);
       }
@@ -410,7 +467,8 @@
     if(state.editing?.mode===mode){byId('mobilityMapTitle').focus();return;}
     if(state.editing)closeEditor();
     const saved=state.confirmed[mode];
-    state.editing={mode,candidate:saved?{...saved}:null};
+    state.editing={mode,candidate:saved?{...saved}:null,dragging:false,recentring:false,
+      retrying:false,returnNudge:null,loadingFocus:false};
     byId('mobilityMapEditor').hidden=false;
     byId('mobilityMapTitle').textContent='Set your '+pointKind(mode);
     updatePointRows();
@@ -419,7 +477,8 @@
   }
   function confirmPoint(){
     if(!state.editing||state.busy||!state.enabled)return;
-    const {mode,candidate}=state.editing;
+    const {mode,candidate,dragging}=state.editing;
+    if(dragging)return;
     const point=state.mapStatus==='ready'?candidate:
       state.mapStatus==='failed'&&mode==='Pickup'?manualPoint():null;
     if(!point)return;
@@ -439,12 +498,19 @@
     byId('mobilityDiscardPoint').addEventListener('click',()=>closeEditor(true));
     byId('mobilityRetryMap').addEventListener('click',()=>{
       if(!state.editing||state.mapStatus!=='failed')return;
+      state.editing.retrying=true;
+      byId('mobilityMapTitle').focus(); // Move before hiding Retry.
       loadPickerMap();
-      byId('mobilityMapTitle').focus();
     });
     for(const id of ['mobilityPickupLat','mobilityPickupLon'])
       byId(id).addEventListener('input',()=>{if(state.editing)renderEditor();});
-    for(const button of byId('mobilityMapEditor').querySelectorAll('[data-mobility-direction]'))
+    document.addEventListener('focusin',event=>{
+      const edit=state.editing;
+      if(edit&&event.target!==byId('mobilityRetryMap')&&event.target!==byId('mobilityMapTitle')){
+        edit.returnNudge=null;edit.loadingFocus=false;
+      }
+    });
+    for(const button of nudgeButtons())
       button.addEventListener('click',()=>nudge(button.dataset.mobilityDirection));
     byId('mobilityMap').addEventListener('keydown',event=>{
       const key=event.key.slice(5).toLowerCase();

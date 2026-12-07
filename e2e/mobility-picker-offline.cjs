@@ -8,7 +8,7 @@ const path=require('node:path');
 const {chromium,firefox,expect}=require('@playwright/test');
 const engine=process.env.MOBILITY_BROWSER||'chromium';
 if(!['chromium','firefox'].includes(engine))throw Error('Choose MOBILITY_BROWSER=chromium or firefox');
-const {mockRiderMap,chooseDefaultMapPoints}=require('./mobility-map-fixture.cjs');
+const {mockRiderMap,chooseDefaultMapPoints,waitRiderMapReady,readFixturePin}=require('./mobility-map-fixture.cjs');
 
 const root=path.join(__dirname,'..');
 const observed=[];
@@ -37,16 +37,10 @@ const server=http.createServer((req,res)=>{
   res.end('{}');
 });
 const choose=(page,kind)=>page.getByRole('button',{name:new RegExp('^(Choose|Edit) '+kind+'$')}).click();
-const ready=page=>expect(page.locator('#mobilityPositionTools')).toBeVisible();
+const ready=waitRiderMapReady;
 const nudge=(page,dir)=>page.getByRole('button',{name:'Move pin '+dir}).click();
 const confirm=(page,kind)=>page.getByRole('button',{name:'Confirm '+kind}).click();
-const marker=(page,name)=>page.evaluate(name=>{
-  let point=null;window.testRiderMap.eachLayer(layer=>{
-    if(layer.options?.icon?.options?.html===name){
-      const {lat,lng}=layer.getLatLng();point={lat,lon:lng};
-    }
-  });return point;
-},name);
+const marker=(page,name)=>readFixturePin(page,name,'testRiderMap');
 async function open(browser,port,width,height=850){
   const isMobile=engine==='chromium'&&width<500;
   const page=await browser.newPage({viewport:{width,height},serviceWorkers:'block',isMobile,hasTouch:isMobile});
