@@ -1,5 +1,9 @@
 # CampusPool — prioritized next steps and ownership
 
+## 2026-12-08 UTC: Saved registration draft follow-up
+
+Review the docs-only successor to [draft PR #84](https://github.com/sohamsadegaonkar/mit-adt-campuspool/pull/84) by comparing it with `077f22b` and running the unchanged documentation check against the PR base and successor. Confirm that only these two status files changed. Keep saved registration disabled and the PR in draft; staging and rollout require separate decisions.
+
 **Last prioritized:** 2026-11-03 UTC. **Baseline:** `main@0345b6aeff86`. Items are an actionable backlog, **not authorizations** to alter Render production, student data, SMS/email accounts or payment systems.
 
 | Priority | Work item | Current state | Next concrete action | Acceptance / evidence | Owner |
