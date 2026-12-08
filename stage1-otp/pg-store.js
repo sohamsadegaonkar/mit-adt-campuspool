@@ -7,7 +7,7 @@ const TTL_SECONDS=300, COOLDOWN_SECONDS=60, PROOF_SECONDS=600, MAX_ATTEMPTS=6;
 // Preserve the existing schema’s five-count row constraint. The durable
 // target-wide rate bucket is authoritative for all six attempts and cooldowns.
 const ROW_ATTEMPT_CAP=5, LOCK_SECONDS=600, SEND_LIMIT=4, SEND_WINDOW_SECONDS=600;
-const PURPOSES=new Set(['login','signup_email','signup_phone']);
+const PURPOSES=new Set(['login','signup_email','signup_phone','signup_draft_email','signup_draft_phone','signup_recovery_email','signup_recovery_phone']);
 
 class OtpError extends Error {
   constructor(code,status=400,retryAfter=null) {
@@ -29,8 +29,13 @@ function normalize(channel,value) {
   }
   throw new OtpError('INVALID_CHANNEL');
 }
-function checkPurpose(purpose,channel) {
-  if(!PURPOSES.has(purpose) || (purpose==='signup_phone') !== (channel==='sms')) throw new OtpError('INVALID_PURPOSE');
+function checkPurpose(purpose,channel,registration,recovery) {
+  const draft=purpose==='signup_draft_email'||purpose==='signup_draft_phone';
+  const recover=purpose==='signup_recovery_email'||purpose==='signup_recovery_phone';
+  if(!PURPOSES.has(purpose) || (purpose==='signup_phone'||purpose==='signup_draft_phone'||purpose==='signup_recovery_phone') !== (channel==='sms') ||
+     draft!==!!registration || recover!==!!recovery || (recover&&(typeof recovery.recoveryCandidate!=='function'||typeof recovery.recoverVerifiedContact!=='function')) ||
+     (draft&&(!registration.drafts||!registration.resumeToken)))
+    throw new OtpError('INVALID_PURPOSE');
 }
 function retrySeconds(date) { return Math.max(1,Math.ceil((new Date(date).getTime()-Date.now())/1000)); }
 function deliveryError(code,deadline) {
@@ -53,6 +58,9 @@ class PgOtpStore {
   targetDigest(channel,target) {return this.digest('identity',channel+':'+target);}
   codeDigest(id,purpose,channel,targetHash,code) {
     return this.digest('otp',[id,purpose,channel,targetHash,code].join(':'));
+  }
+  recoveryCodeDigest(id,purpose,channel,targetHash,code,draftId) {
+    return this.digest('otp-recovery-v1',JSON.stringify([id,purpose,channel,targetHash,code,draftId]));
   }
   async ready() {
     await this.pool.query('SELECT 1 FROM otp_challenges LIMIT 0');
@@ -120,10 +128,12 @@ class PgOtpStore {
   async clearOtpGuesses(client,targetHash) {
     await client.query('DELETE FROM otp_rate_buckets WHERE bucket_key=$1',[this.guessKey(targetHash)]);
   }
-  providerMarker(id,targetHash,service,sid) {
+  providerMarker(id,targetHash,service,sid,recoveryId=null) {
     // The provider SID is a non-secret routing reference. Authenticate the
     // versioned value and bind it to this row/service. Local HMACs are hex only.
-    return 'tv1:'+sid+':'+this.digest('twilio-verify',[id,targetHash,service,sid].join(':')).slice(0,24);
+    const fields=[id,targetHash,service,sid];
+    if(recoveryId)fields.push('recovery',recoveryId);
+    return 'tv1:'+sid+':'+this.digest('twilio-verify',fields.join(':')).slice(0,24);
   }
   async reserveSendCooldown(client,targetHash) {
     // One durable reservation per normalized contact and channel, regardless
@@ -141,10 +151,10 @@ class PgOtpStore {
       'SELECT expires_at FROM otp_rate_buckets WHERE bucket_key=$1',[key]);
     throw new OtpError('RESEND_COOLDOWN',429,row?retrySeconds(row.expires_at):COOLDOWN_SECONDS);
   }
-  async issue({purpose,channel,target,ip,deliver,remote=null}) {
-    checkPurpose(purpose,channel);
+  async issue({purpose,channel,target,ip,deliver,remote=null,registration=null,recovery=null}) {
+    checkPurpose(purpose,channel,registration,recovery);
     const normalized=normalize(channel,target);
-    if(remote&&purpose!=='signup_phone')throw new OtpError('INVALID_PURPOSE');
+    if(remote&&channel!=='sms')throw new OtpError('INVALID_PURPOSE');
     if(!remote&&typeof deliver!=='function') throw Error('Delivery callback required');
     const targetHash=this.targetDigest(channel,normalized);
 
@@ -154,12 +164,16 @@ class PgOtpStore {
       await this.rate(client,'send-ip',ip||'unknown',10,60);
       await this.rate(client,'send-target',targetHash,SEND_LIMIT,SEND_WINDOW_SECONDS);
     });
-    if(remote)return this.issueRemote({purpose,channel,normalized,targetHash,remote});
+    if(remote)return this.issueRemote({purpose,channel,normalized,targetHash,remote,registration,recovery});
     const id=crypto.randomUUID();
     const code=crypto.randomInt(100000,1000000).toString();
-    const hashed=this.codeDigest(id,purpose,channel,targetHash,code);
-    const deadline=await this.tx(async client=>{
-      const reservedUntil=await this.reserveSendCooldown(client,targetHash);
+    const {deadline,recoveryId}=await this.tx(async client=>{
+      const deadline=await this.reserveSendCooldown(client,targetHash);
+      // Claim the challenge row before looking up the draft, in the same
+      // order as verification and remote issue. This placeholder cannot
+      // verify and is replaced by the bound digest in this transaction.
+      const hashed=recovery?this.digest('otp-recovery-pending',id)
+        :this.codeDigest(id,purpose,channel,targetHash,code);
       const sql=[
         'INSERT INTO otp_challenges',
         '(id,purpose,channel,target_hash,code_hmac,state,expires_at,resend_at)',
@@ -175,8 +189,23 @@ class PgOtpStore {
       const r=await client.query(sql,[id,purpose,channel,targetHash,hashed,TTL_SECONDS,COOLDOWN_SECONDS]);
       if(r.rows.length!==1) throw new OtpError('RESEND_COOLDOWN',429,COOLDOWN_SECONDS);
       await this.checkOtpLock(client,targetHash);
-      return reservedUntil;
+      const recoveryId=recovery?await recovery.recoveryCandidate(client,{channel,target:normalized}):null;
+      if(recoveryId){
+        const bound=await client.query(
+          "UPDATE otp_challenges SET code_hmac=$2 WHERE id=$1 AND state='pending' RETURNING id",
+          [id,this.recoveryCodeDigest(id,purpose,channel,targetHash,code,recoveryId)]);
+        if(bound.rowCount!==1)throw new OtpError('OTP_UNAVAILABLE');
+      }
+      if(registration)await registration.drafts.bindIssuedChallenge(client,{
+        resumeToken:registration.resumeToken,channel,target:normalized,challengeId:id
+      });
+      return {deadline,recoveryId};
     });
+    if(recovery&&(!recoveryId||
+        await recovery.recoveryCandidate(this.pool,{channel,target:normalized})!==recoveryId)){
+      await this.pool.query("UPDATE otp_challenges SET state='failed',updated_at=now() WHERE id=$1 AND state='pending'",[id]);
+      return {ok:true,expiresInSeconds:TTL_SECONDS,resendAfterSeconds:COOLDOWN_SECONDS};
+    }
     // Provider I/O must happen outside SQL locks; pending codes cannot verify.
     try {
       const result=await deliver({target:normalized,code,purpose,channel});
@@ -191,12 +220,12 @@ class PgOtpStore {
     if(!active.rowCount) throw deliveryError('DELIVERY_EXPIRED',deadline);
     return {ok:true,expiresInSeconds:TTL_SECONDS,resendAfterSeconds:COOLDOWN_SECONDS};
   }
-  async issueRemote({purpose,channel,normalized,targetHash,remote}) {
+  async issueRemote({purpose,channel,normalized,targetHash,remote,registration=null,recovery=null}) {
     const id=crypto.randomUUID();
     // Keep the last confirmed provider association, expiry and attempt count
     // during I/O. A pending row cannot issue proof. Do not supersede another
     // provider operation during its bounded request window, or a live proof.
-    const {current,deadline}=await this.tx(async client=>{
+    const {current,deadline,recoveryId,draftRevision}=await this.tx(async client=>{
       const deadline=await this.reserveSendCooldown(client,targetHash);
       const r=await client.query([
       'INSERT INTO otp_challenges (id,purpose,channel,target_hash,code_hmac,state,expires_at,resend_at,updated_at)',
@@ -210,11 +239,23 @@ class PgOtpStore {
     ].join(' '),[id,purpose,channel,targetHash,this.digest('twilio-pending',id),COOLDOWN_SECONDS]);
       if(!r.rowCount)throw new OtpError('RESEND_COOLDOWN',429,COOLDOWN_SECONDS);
       await this.checkOtpLock(client,targetHash);
-      return {current:r.rows[0],deadline};
+      const draft=registration?await registration.drafts.assertCanIssue(client,{
+        resumeToken:registration.resumeToken,channel,target:normalized
+      }):null;
+      const recoveryId=recovery?await recovery.recoveryCandidate(client,{channel,target:normalized}):null;
+      return {current:r.rows[0],deadline,recoveryId,draftRevision:draft?.row_revision};
     });
+    // Ineligible recovery reserves the same cooldown without sending an SMS
+    // or creating a provider binding. The HTTP handler gives the same reply.
+    if(recovery&&(!recoveryId||!remote.allowed(normalized))){
+      await this.pool.query(
+        "UPDATE otp_challenges SET state='failed',code_hmac=$3,updated_at=clock_timestamp() WHERE id=$1 AND updated_at=$2::timestamptz AND state='pending'",
+        [current.id,current.generation,this.digest('twilio-pending',current.id)]);
+      return {ok:true,expiresInSeconds:TTL_SECONDS,resendAfterSeconds:COOLDOWN_SECONDS};
+    }
     const service=remote.service();
     const priorSid=current.code_hmac.trim().split(':')[1];
-    const binding=VERIFICATION.test(priorSid)&&current.code_hmac.trim()===this.providerMarker(current.id,targetHash,service,priorSid);
+    const binding=VERIFICATION.test(priorSid)&&current.code_hmac.trim()===this.providerMarker(current.id,targetHash,service,priorSid,recoveryId);
     let started;
     try {
       started=await remote.start(normalized);
@@ -231,21 +272,36 @@ class PgOtpStore {
     const nextId=same?current.id:crypto.randomUUID();
     const attempts=same?current.attempt_count:0;
     const expires=new Date(Math.min(Date.now()+TTL_SECONDS*1000,started.createdAt+TTL_SECONDS*1000));
-    const saved=await this.pool.query([
-      'UPDATE otp_challenges SET id=$3,code_hmac=$4,attempt_count=$5,',
-      'expires_at=CASE WHEN $6::boolean THEN LEAST(expires_at,$7::timestamptz) ELSE $7::timestamptz END,',
-      "state=CASE WHEN $8::boolean THEN 'locked'",
-      "WHEN (CASE WHEN $6::boolean THEN LEAST(expires_at,$7::timestamptz) ELSE $7::timestamptz END)>now() THEN 'active' ELSE 'failed' END,",
-      'verified_at=NULL,proof_hash=NULL,proof_expires_at=NULL,proof_consumed_at=NULL,updated_at=clock_timestamp()',
-      "WHERE id=$1 AND updated_at=$2::timestamptz AND state IN ('pending','locked') RETURNING state,expires_at"
-    ].join(' '),[current.id,current.generation,nextId,this.providerMarker(nextId,targetHash,service,started.sid),attempts,same,expires,same&&current.state==='locked']);
-    const row=saved.rows[0];
+    const row=await this.tx(async client=>{
+      const saved=await client.query([
+        'UPDATE otp_challenges SET id=$3,code_hmac=$4,attempt_count=$5,',
+        'expires_at=CASE WHEN $6::boolean THEN LEAST(expires_at,$7::timestamptz) ELSE $7::timestamptz END,',
+        "state=CASE WHEN $8::boolean THEN 'locked'",
+        "WHEN (CASE WHEN $6::boolean THEN LEAST(expires_at,$7::timestamptz) ELSE $7::timestamptz END)>now() THEN CASE WHEN $9::boolean THEN 'pending' ELSE 'active' END ELSE 'failed' END,",
+        'verified_at=NULL,proof_hash=NULL,proof_expires_at=NULL,proof_consumed_at=NULL,updated_at=clock_timestamp()',
+        "WHERE id=$1 AND updated_at=$2::timestamptz AND state IN ('pending','locked') RETURNING state,expires_at"
+      ].join(' '),[current.id,current.generation,nextId,this.providerMarker(nextId,targetHash,service,started.sid,recoveryId),attempts,same,expires,same&&current.state==='locked',!!registration]);
+      const row=saved.rows[0];
+      if(row?.state==='pending'&&registration){
+        // Link the definitive provider challenge ID and activate it in the
+        // same transaction; a draft changed during delivery is rejected.
+        await registration.drafts.bindIssuedChallenge(client,{
+          resumeToken:registration.resumeToken,channel,target:normalized,challengeId:nextId,expectedRevision:draftRevision
+        });
+        const active=await client.query(
+          "UPDATE otp_challenges SET state='active',updated_at=clock_timestamp() WHERE id=$1 AND state='pending' AND expires_at>now() RETURNING state,expires_at",
+          [nextId]);
+        if(active.rowCount!==1)throw deliveryError('DELIVERY_EXPIRED',deadline);
+        return active.rows[0];
+      }
+      return row;
+    });
     if(row?.state==='locked')throw new OtpError('OTP_LOCKED',403,COOLDOWN_SECONDS);
     if(row?.state!=='active')throw deliveryError('DELIVERY_EXPIRED',deadline);
     return {ok:true,expiresInSeconds:Math.min(TTL_SECONDS,retrySeconds(row.expires_at)),resendAfterSeconds:COOLDOWN_SECONDS};
   }
-  async verify({purpose,channel,target,code,ip,remote=null}) {
-    checkPurpose(purpose,channel);
+  async verify({purpose,channel,target,code,ip,remote=null,registration=null,recovery=null}) {
+    checkPurpose(purpose,channel,registration,recovery);
     const normalized=normalize(channel,target);
     if(typeof code!=='string'||!/^[0-9]{6}$/.test(code)) throw new OtpError('INVALID_OTP_FORMAT');
     const targetHash=this.targetDigest(channel,normalized);
@@ -256,8 +312,8 @@ class PgOtpStore {
     });
     await this.checkOtpLock(this.pool,targetHash);
     if(remote){
-      if(purpose!=='signup_phone')throw new OtpError('INVALID_PURPOSE');
-      return this.verifyRemote({purpose,channel,targetHash,normalized,code,remote});
+      if(channel!=='sms')throw new OtpError('INVALID_PURPOSE');
+      return this.verifyRemote({purpose,channel,targetHash,normalized,code,remote,registration,recovery});
     }
     return this.tx(async client=>{
       const r=await client.query(
@@ -265,13 +321,20 @@ class PgOtpStore {
         [purpose,channel,targetHash]);
       if(!r.rows.length) throw new OtpError('NO_OTP_REQUESTED');
       const c=r.rows[0];
+      if(registration)await registration.drafts.assertBoundChallenge(client,{
+        resumeToken:registration.resumeToken,channel,target:normalized,challengeId:c.id
+      });
       if(c.state==='verified') throw new OtpError('OTP_ALREADY_USED');
       if(c.state==='locked') throw new OtpError('OTP_LOCKED',403);
       if(c.state!=='active') throw new OtpError('OTP_UNAVAILABLE');
       if(new Date(c.expires_at).getTime()<=Date.now()) throw new OtpError('OTP_EXPIRED');
       await this.checkOtpLock(client,targetHash);
       if(!/^[0-9a-f]{64}$/.test(c.code_hmac))throw new OtpError('OTP_UNAVAILABLE');
-      const expected=this.codeDigest(c.id,purpose,channel,targetHash,code);
+      const recoveryId=recovery?await recovery.recoveryCandidate(client,{channel,target:normalized}):null;
+      if(recovery&&!recoveryId)throw new OtpError('OTP_UNAVAILABLE');
+      const expected=recovery
+        ? this.recoveryCodeDigest(c.id,purpose,channel,targetHash,code,recoveryId)
+        : this.codeDigest(c.id,purpose,channel,targetHash,code);
       const valid=crypto.timingSafeEqual(Buffer.from(expected,'hex'),Buffer.from(c.code_hmac,'hex'));
       if(!valid) {
         const attempt=await this.reserveOtpGuess(client,targetHash);
@@ -283,7 +346,7 @@ class PgOtpStore {
           attemptsRemaining:Math.max(0,MAX_ATTEMPTS-attempts),...(locked?{retryAfter:retrySeconds(attempt.expires_at)}:{})};
       }
       await this.clearOtpGuesses(client,targetHash);
-      return this.issueProof(client,c.id);
+      return this.finishProof(client,{id:c.id,channel,normalized,registration,recovery,recoveryId});
     });
   }
   async issueProof(client,id) {
@@ -295,7 +358,27 @@ class PgOtpStore {
     ].join(' '),[id,proofHash,PROOF_SECONDS]);
     return {ok:true,proof};
   }
-  async verifyRemote({purpose,channel,targetHash,normalized,code,remote}) {
+  async finishProof(client,{id,channel,normalized,registration,recovery,recoveryId}) {
+    if(recovery){
+      if(!recoveryId)throw new OtpError('OTP_UNAVAILABLE');
+      const restored=await recovery.recoverVerifiedContact(client,{
+        channel,target:normalized,expectedDraftId:recoveryId
+      });
+      if(!restored)throw new OtpError('OTP_UNAVAILABLE');
+      await this.issueProof(client,id);
+      await client.query('UPDATE otp_challenges SET proof_consumed_at=now(),updated_at=now() WHERE id=$1',[id]);
+      return {ok:true,recovery:restored};
+    }
+    const result=await this.issueProof(client,id);
+    if(registration){
+      const state=await registration.drafts.recordVerifiedChallenge(client,{
+        resumeToken:registration.resumeToken,channel,target:normalized,challengeId:id
+      });
+      return {ok:true,registration:state};
+    }
+    return result;
+  }
+  async verifyRemote({purpose,channel,targetHash,normalized,code,remote,registration=null,recovery=null}) {
     const claim=await this.tx(async client=>{
       const {rows}=await client.query(
         'SELECT id,code_hmac,state,attempt_count,expires_at FROM otp_challenges WHERE purpose=$1 AND channel=$2 AND target_hash=$3 FOR UPDATE',
@@ -308,14 +391,19 @@ class PgOtpStore {
       if(new Date(c.expires_at).getTime()<=Date.now())throw new OtpError('OTP_EXPIRED');
       const marker=c.code_hmac.trim();
       const sid=marker.split(':')[1];
-      if(!VERIFICATION.test(sid)||marker!==this.providerMarker(c.id,targetHash,remote.service(),sid)){
+      if(registration)await registration.drafts.assertBoundChallenge(client,{
+        resumeToken:registration.resumeToken,channel,target:normalized,challengeId:c.id
+      });
+      const recoveryId=recovery?await recovery.recoveryCandidate(client,{channel,target:normalized}):null;
+      if((recovery&&(!recoveryId||!remote.allowed(normalized)))||
+          !VERIFICATION.test(sid)||marker!==this.providerMarker(c.id,targetHash,remote.service(),sid,recoveryId)){
         throw new OtpError('OTP_UNAVAILABLE');
       }
       const attempt=await this.reserveOtpGuess(client,targetHash);
       const {rows:[lease]}=await client.query(
         "UPDATE otp_challenges SET state='pending',attempt_count=$2,updated_at=clock_timestamp() WHERE id=$1 RETURNING updated_at::text AS generation",
         [c.id,Math.min(attempt.attempts,ROW_ATTEMPT_CAP)]);
-      return {id:c.id,sid,marker,attempts:attempt.attempts,expiresAt:attempt.expires_at,generation:lease.generation};
+      return {id:c.id,sid,marker,recoveryId,attempts:attempt.attempts,expiresAt:attempt.expires_at,generation:lease.generation};
     });
     // No provider I/O while holding a PostgreSQL row lock.
     let outcome;
@@ -327,7 +415,7 @@ class PgOtpStore {
       if(!rows.length)throw new OtpError('OTP_UNAVAILABLE');
       if(outcome==='approved'){
         await this.clearOtpGuesses(client,targetHash);
-        return this.issueProof(client,claim.id);
+        return this.finishProof(client,{id:claim.id,channel,normalized,registration,recovery,recoveryId:claim.recoveryId});
       }
       const locked=claim.attempts>=MAX_ATTEMPTS;
       const state=locked?'locked':outcome==='invalid'?'active':'failed';

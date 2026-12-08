@@ -1,5 +1,9 @@
 # CampusPool — current engineering status
 
+## 2026-12-08 UTC: Saved registration draft
+
+[Draft PR #84](https://github.com/sohamsadegaonkar/mit-adt-campuspool/pull/84) has seven passing hosted checks at `077f22b`; the [documentation check](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/48056992748) flagged these two missing status updates. The dedicated saved-registration browser and separate PostgreSQL restore checks ran locally with synthetic data, not in hosted CI. Saved registration remains off by default. This draft has not been deployed.
+
 **Last independently checked:** 2026-11-03 (UTC). **GitHub baseline:** `main@0345b6aeff8631cbb2a55d09b9bb745ae4dbb93b`. This snapshot reflects the repository and reported deployment state before the agent-documentation PR; refresh SHA and dates when merging subsequent implementation work.
 
 **Overall:** secure backend foundations and PostGIS mobility matching are developed; production migration and student-facing launch are **NOT APPROVED**. A passing CI test is not evidence of a deployed feature.
