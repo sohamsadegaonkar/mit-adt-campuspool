@@ -8,11 +8,11 @@
     email:{ids:['resumeEmailCode','inputEmailOtp'],next:'Verify email'},
     sms:{ids:['resumePhoneCode','inputPhoneOtp'],next:'Verify mobile'},
     recovery:{ids:['resumeRecoveryCode'],next:'Recover saved registration'},
-    login:{ids:['inputEmailOtp'],next:'Verify & Sign In'},
+    login:{ids:['inputEmailOtp'],next:'Verify fake code and sign in'},
   };
   const contactIds=['resumeEmail','resumePhone','inputStudentEmail','inputStudentPhone','inputLoginIdentifier','resumeRecoveryTarget'];
   const codes=new Map();
-  let person=null, loading=null, guide, status, welcome, nextPanel, retry, refill, signedIn, registerTab;
+  let person=null, loading=null, pendingLoginFill=null, pendingActivationFocus=false, guide, status, welcome, nextPanel, retry, refill, signedIn, registerTab;
   const normalOpen=window.open.bind(window);
   window.open=(url,...args)=>sameOriginUrl(url)?.origin===location.origin?normalOpen(url,...args):null;
   Object.defineProperty(window,'__campusPoolQADevicePosition',{value:null,writable:false,configurable:false});
@@ -78,13 +78,31 @@
     const registration=byId('resumeRegistrationView');
     const notice=byId('resumeRegistrationNotice');
     const modal=byId('authModal');
-    if(!registration||!notice||!modal||!shown(modal))return;
+    if(!registration||!notice||!modal)return;
+    if(!shown(modal)){
+      if(pendingActivationFocus&&signedIn){
+        pendingActivationFocus=false;
+        const next=nextPanel?.querySelector('button');
+        if(next)next.focus();
+      }
+      return;
+    }
     if(!person&&!loading&&retry.hidden)getPerson();
     if(person)applyPerson();
     if(!shown(registration)){
       setHidden(refill,true);
       if(shown(byId('authStep2EmailOtp'))){
-        say(guide,'Sign in · Verify the fake email code below.');
+        if(pendingLoginFill){
+          useCode('login',pendingLoginFill);
+          pendingLoginFill=null;
+        }
+        const label='Verify fake code and sign in';
+        say(byId('verifyEmailOtpBtn'),label);
+        const info=byId('emailOtpInboxBanner')?.querySelector('p');
+        say(info,codes.has('login')?'A fake sign-in code was filled. No email was sent.':'No fake sign-in code appeared. If you just verified email, wait for the resend timer. New test users should finish signup first.');
+        const targetNote=byId('emailOtpTargetDisplay')?.parentElement.querySelector('p');
+        say(targetNote,'Use the fictional code below. Do not check your inbox.');
+        say(guide,codes.has('login')?'Sign in · Select '+label+'.':'Sign in · No fake code yet. Wait for Resend OTP, or go back to signup.');
       }else{
         say(guide,'Sign in · Use the fictional email below, or choose New Account.');
       }
@@ -116,7 +134,7 @@
     ]){
       if(s.startsWith(old)){say(notice,msg);break;}
     }
-    const canRefill=(verification&&[...codes.keys()].some(k=>k==='email'||k==='sms')||codes.has('recovery'))&&/incorrect|invalid|not match/i.test(s)&&!/too many|expired/i.test(s);
+    const canRefill=(verification&&[...codes.keys()].some(k=>k==='email'||k==='sms')||codes.has('recovery'))&&/incorrect|invalid|not match|wait|try again/i.test(s)&&!/too many incorrect|expired/i.test(s);
     setHidden(refill,!canRefill);
   }
 
@@ -134,18 +152,19 @@
     if(route==='me'){signedIn=response.ok;showNext();}
     if(route==='logout'&&response.ok){signedIn=false;codes.clear();showNext();}
     if(response.ok){
+      if(route==='register')pendingActivationFocus=true;
       const code=response.headers.get('X-CampusPool-QA-Code');
       const group=response.headers.get('X-CampusPool-QA-Field');
       if(/^\d{6}$/.test(code||'')&&Object.hasOwn(capture,group)){
         codes.set(group,code);
-        // Refill once the app has enabled inputs again, after its pending state settles.
-        const verify=()=>useCode(group,code);
-        for(const id of capture[group].ids)fill(id,code);
-        queueMicrotask(verify);
+        // The legacy sign-in controller clears its OTP on transition. Apply it once after its form is shown.
+        if(group==='login'){pendingLoginFill=code;requestAnimationFrame(sync);}
+        else for(const id of capture[group].ids)fill(id,code);
         say(status,'Fake code filled. Next: '+capture[group].next+'. Nothing was sent.');
       }else if(route==='send-email-otp'||route==='send-phone-otp'||route==='login-request'){
         const missing=route==='send-email-otp'?'email':route==='send-phone-otp'?'sms':'login';
         codes.delete(missing);
+        if(missing==='login')pendingLoginFill=null;
         for(const id of capture[missing].ids)fill(id,'');
         say(status,'No fake code appeared. Wait before requesting another test code.');
       }else if(route==='registration-recovery-request'){
@@ -157,7 +176,7 @@
       if(route==='registration-start'||route==='registration-contacts')say(status,'Fictional contacts saved. Choose which contact to verify below.');
       if(route==='verify-email-otp'||route==='verify-phone-otp')say(status,'Verification complete for this contact. Follow the next step below.');
     }else if(response.status===429){
-      say(status,'Please wait before trying again. No message was sent.');
+      say(status,'Please wait before requesting a new code. No message was sent.');
     }
     return response;
   };
@@ -293,6 +312,14 @@
         if(button.id==='resumeSaveContacts')say(status,'Saving fictional contacts…');
       }
     },true);
+    const toast=byId('toastMessage');
+    if(toast)new MutationObserver(()=>{
+      if(shown(byId('authStep2EmailOtp'))&&/registered (email|campus)|check (your|its) inbox/i.test(toast.textContent)){
+        say(toast,codes.has('login')?'Fake sign-in code filled. Nothing was sent.':'No fake sign-in code appeared. Wait for the resend timer, or finish test signup.');
+      }
+      if(/^Seat booked with .+WhatsApp\./.test(toast.textContent))say(toast,'Test seat reserved. View My Bookings to review or cancel.');
+      if(/^Ride posted and saved to campus database!/.test(toast.textContent))say(toast,'Test ride published. View My Bookings → As Driver to manage it.');
+    }).observe(toast,{childList:true,characterData:true,subtree:true});
     new MutationObserver(sync).observe(auth,{subtree:true,attributes:true,attributeFilter:['class','hidden','aria-selected','aria-busy'],childList:true,characterData:true});
     sync();
   },{once:true});
