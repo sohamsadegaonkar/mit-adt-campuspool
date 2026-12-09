@@ -262,6 +262,11 @@
       const field=byId(id);
       if(field){field.readOnly=true;field.autocomplete='off';}
     }
+    const signin=byId('authSignInView');
+    say(signin?.querySelector('p'),'Sign in with the fictional email supplied for this browser. No real email is sent.');
+    say(signin?.querySelector('label[for=inputLoginIdentifier]'),'Fictional test email');
+    const signinId=byId('inputLoginIdentifier');
+    if(signinId)signinId.placeholder='Assigned automatically';
     const auth=byId('authModal');
     const panel=document.createElement('section');
     panel.className='cp-qa-panel';
