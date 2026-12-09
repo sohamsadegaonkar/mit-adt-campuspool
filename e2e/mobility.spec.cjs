@@ -2,16 +2,14 @@
 // Real browser tests. No real student data, live OTP provider, Render or Supabase.
 const {test,expect}=require('@playwright/test');
 const {pool,seed,clear,openAs,api,future,localInput,seedRide}=require('./mobility-fixtures.cjs');
+const {mockRiderMap,chooseDefaultMapPoints,waitRiderMapReady,readFixturePin}=require('./mobility-map-fixture.cjs');
 
 let fixture;
-test.beforeEach(async()=>{fixture=await seed();});
+test.beforeEach(async({page})=>{await mockRiderMap(page);fixture=await seed();});
 test.afterEach(async()=>{await clear(fixture);fixture=null;});
 
 async function fillIntent(page){
-  await page.locator('#mobilityPickupLat').fill('18.512');
-  await page.locator('#mobilityPickupLon').fill('73.925');
-  await page.locator('#mobilityDropoffLat').fill('18.467');
-  await page.locator('#mobilityDropoffLon').fill('74.019');
+  await chooseDefaultMapPoints(page);
   await page.locator('#mobilityEarliest').fill(localInput(future(23)));
   await page.locator('#mobilityLatest').fill(localInput(future(25)));
 }
@@ -61,18 +59,9 @@ test('verified student validates request, creates and cancels own intent',async(
   await expect(page.locator('#offerMobilityGeoSection')).not.toHaveAttribute('hidden', '');
   await expect(page.locator('#offerMobilityOptIn')).not.toBeChecked();
 
-  await page.locator('#mobilityPickupLat').fill('40');
-  await page.locator('#mobilityPickupLon').fill('73.925');
-  await page.locator('#mobilityDropoffLat').fill('18.467');
-  await page.locator('#mobilityDropoffLon').fill('74.019');
-  await page.locator('#mobilityEarliest').fill(localInput(future(23)));
-  await page.locator('#mobilityLatest').fill(localInput(future(25)));
-  // Native input min/max must block invalid coordinates before network.
-  expect(await page.locator('#mobilityPickupLat').evaluate(el=>el.checkValidity())).toBe(false);
-  await page.locator('#mobilityPickupLat').fill('18.512');
-
+  await expect(page.locator('#mobilityCreate')).toBeDisabled();
   await createIntent(page);
-  await expect(page.locator('#mobilityPickupLat')).toHaveValue('');
+  await expect(page.locator('#mobilityPickupSummary')).toHaveText('Not confirmed');
   const db=await pool.query(
     "SELECT count(*)::int AS n FROM public.campus_trip_intents WHERE student_user_id=$1 AND status='active'",
     [fixture.passenger.id]
@@ -188,8 +177,8 @@ test('matching panel fits viewport without causing horizontal overflow',async({p
   const width=await page.evaluate(()=>document.documentElement.clientWidth);
   expect(bounds.x).toBeGreaterThanOrEqual(-1);
   expect(bounds.x+bounds.width).toBeLessThanOrEqual(width+1);
-  await expect(page.locator('#mobilityPickupLat')).toBeVisible();
-  await expect(page.locator('#mobilityDropoffLat')).toBeVisible();
+  await expect(page.locator('#mobilityPickPickup')).toBeVisible();
+  await expect(page.locator('#mobilityPickDropoff')).toBeVisible();
 });
 
 test('session logout discards a late successful private candidate response',async({page,context})=>{
@@ -231,51 +220,101 @@ test('session logout discards a late successful private candidate response',asyn
   await expect(page.locator('#mobilityLatest')).toHaveValue('');
 });
 
-test('explicit opt-in map clicks select coordinates without saving them to browser storage',async({page,context})=>{
-  const assetHeaders={'access-control-allow-origin':'*','cache-control':'no-store'};
-  // Use genuine pinned Leaflet assets from the isolated CI install; do not
-  // contact a third-party CDN or real tile provider with synthetic QA coordinates.
-  await page.route('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
-    route=>route.fulfill({path:require.resolve('leaflet/dist/leaflet.js'),
-      contentType:'text/javascript',headers:assetHeaders}));
-  await page.route('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
-    route=>route.fulfill({path:require.resolve('leaflet/dist/leaflet.css'),
-      contentType:'text/css',headers:assetHeaders}));
+test('map preview is not a confirmed point and logout clears the rider picker',async({page,context})=>{
   let tileRequests=0;
   page.on('request',req=>{
-    if(req.url().includes('.tile.openstreetmap.org/'))tileRequests++;
+    if(req.url().startsWith('https://tile.openstreetmap.org/'))tileRequests++;
   });
-  await page.route(/https:\/\/[a-z]\.tile\.openstreetmap\.org\/.*/,
-    route=>route.fulfill({status:204,body:''}));
   await openAs(page,context,fixture.passenger);
   await expect(page.locator('#mobilityIntentPanel')).toBeVisible();
-  await page.waitForFunction(()=>typeof window.L?.map==='function');
   expect(tileRequests).toBe(0);
   await page.locator('#mobilityPickPickup').click();
-  await expect(page.locator('#mobilityMap')).toBeVisible();
-  await page.locator('#mobilityMap').click({position:{x:95,y:110}});
-  const pickupLat=await page.locator('#mobilityPickupLat').inputValue();
-  const pickupLon=await page.locator('#mobilityPickupLon').inputValue();
-  expect(Number(pickupLat)).toBeGreaterThan(6);
-  expect(Number(pickupLon)).toBeGreaterThan(68);
-  await page.locator('#mobilityPickDropoff').click();
-  await page.locator('#mobilityMap').click({position:{x:160,y:160}});
-  expect(Number(await page.locator('#mobilityDropoffLat').inputValue())).toBeGreaterThan(6);
-  expect(Number(await page.locator('#mobilityDropoffLon').inputValue())).toBeGreaterThan(68);
+  await waitRiderMapReady(page);
+  await page.getByRole('button',{name:'Move pin east'}).click();
+  await expect(page.locator('#mobilityPickupSummary')).toHaveText('Not confirmed');
+  await expect(page.locator('#mobilityCreate')).toBeDisabled();
+  await page.getByRole('button',{name:'Confirm pickup'}).click();
+  await expect(page.locator('#mobilityPickupSummary')).toContainText('Confirmed');
+  await expect(page.locator('#mobilityPickPickup')).toBeFocused();
   await expect.poll(()=>tileRequests).toBeGreaterThan(0);
-  const privacy=await page.evaluate(()=>({
-    storage:JSON.stringify({localStorage:{...localStorage},sessionStorage:{...sessionStorage}}),
-    query:location.search
-  }));
-  expect(privacy.storage).not.toContain(pickupLat);
-  expect(privacy.storage).not.toContain(pickupLon);
-  expect(privacy.query).not.toContain(pickupLat);
-  expect(privacy.query).not.toContain(pickupLon);
+  await page.locator('#mobilityPickDropoff').click();
+  await waitRiderMapReady(page);
+  await page.locator('#mobilityMap').press('ArrowDown');
+  await page.getByRole('button',{name:'Cancel edit'}).click();
+  await expect(page.locator('#mobilityDropoffSummary')).toHaveText('Not confirmed');
+  await expect(page.locator('#mobilityPickupSummary')).toContainText('Confirmed');
   await page.locator('#headerLogoutBtn').click();
   await expect(page.locator('#mobilityIntentPanel')).toBeHidden();
   await expect(page.locator('#mobilityMap')).toBeHidden();
-  await expect(page.locator('#mobilityPickupLat')).toHaveValue('');
-  await expect(page.locator('#mobilityPickupLon')).toHaveValue('');
+  await expect(page.locator('#mobilityPickupSummary')).toHaveText('Not confirmed');
+});
+
+test('resize and zoom preserve a confirmed drop-off, and cancelling a move saves the original',async({page,context})=>{
+  await openAs(page,context,fixture.passenger);
+  await page.evaluate(()=>{
+    window.L.Map.addInitHook(function(){
+      if(this.getContainer().id==='mobilityMap')window.mobilityTestMap=this;
+    });
+  });
+  const getPin=label=>readFixturePin(page,label,'mobilityTestMap');
+  await fillIntent(page);
+  await page.locator('#mobilityPickDropoff').click();
+  await waitRiderMapReady(page);
+  const dropoff=await getPin('B');
+  expect(dropoff).not.toBeNull();
+  const viewport=page.viewportSize();
+  await page.setViewportSize({width:viewport.width>900?390:1050,height:viewport.height});
+  await waitRiderMapReady(page);
+  expect(await getPin('B')).toEqual(dropoff);
+  const map=page.locator('#mobilityMap');
+  const zoom=await page.evaluate(()=>window.mobilityTestMap.getZoom());
+  await map.getByRole('button',{name:'Zoom out'}).click();
+  await page.waitForFunction(expected=>window.mobilityTestMap.getZoom()===expected,zoom-1);
+  await waitRiderMapReady(page);
+  expect(await getPin('B')).toEqual(dropoff);
+  await map.focus();
+  await page.keyboard.press('ArrowDown');
+  await waitRiderMapReady(page);
+  const keyboardPreview=await getPin('B');
+  expect(keyboardPreview).not.toEqual(dropoff);
+  await page.getByRole('button',{name:'Move pin east'}).click();
+  await waitRiderMapReady(page);
+  expect(await getPin('B')).not.toEqual(keyboardPreview);
+  await expect(page.locator('#mobilityCreate')).toBeDisabled();
+  await page.getByRole('button',{name:'Cancel edit'}).click();
+  const [saved]=await Promise.all([
+    page.waitForRequest(req=>req.url().endsWith('/api/mobility/intents')&&req.method()==='POST'),
+    page.locator('#mobilityCreate').click()
+  ]);
+  expect(saved.postDataJSON().dropoff).toEqual(dropoff);
+  await expect(page.locator('#mobilityActive')).toBeVisible();
+});
+
+test('tile outage allows invalid-checked manual pickup but no raw drop-off',async({page,context})=>{
+  const tiles='https://tile.openstreetmap.org/**';
+  const failTile=route=>route.abort();
+  await page.route(tiles,failTile);
+  await openAs(page,context,fixture.passenger);
+  await page.locator('#mobilityPickPickup').click();
+  await expect(page.locator('#mobilityRetryMap')).toBeVisible();
+  await page.locator('#mobilityManualPickup').getByLabel('Pickup latitude').fill('40');
+  await page.locator('#mobilityManualPickup').getByLabel('Pickup longitude').fill('73.925');
+  await expect(page.getByRole('button',{name:'Confirm pickup'})).toBeDisabled();
+  await page.locator('#mobilityManualPickup').getByLabel('Pickup latitude').fill('18.512');
+  await page.getByRole('button',{name:'Confirm pickup'}).click();
+  await expect(page.locator('#mobilityPickupSummary')).toContainText('Confirmed');
+  await page.locator('#mobilityPickDropoff').click();
+  await expect(page.locator('#mobilityMapNotice')).toContainText('Drop-off must be chosen on a working map');
+  await expect(page.locator('#mobilityManualPickup')).toBeHidden();
+  await expect(page.getByRole('button',{name:'Confirm drop-off'})).toBeDisabled();
+  await expect(page.locator('#mobilityCreate')).toBeDisabled();
+  await page.unroute(tiles,failTile);
+  await page.getByRole('button',{name:'Retry map'}).click();
+  await waitRiderMapReady(page);
+  await page.getByRole('button',{name:'Move pin east'}).click();
+  await page.getByRole('button',{name:'Confirm drop-off'}).click();
+  await expect(page.locator('#mobilityPickupSummary')).toContainText('Confirmed');
+  await expect(page.locator('#mobilityCreate')).toBeEnabled();
 });
 
 test('mobility create and cancel can be activated from keyboard with announced status',async({page,context})=>{
@@ -283,7 +322,7 @@ test('mobility create and cancel can be activated from keyboard with announced s
   await expect(page.locator('#mobilityIntentPanel')).toBeVisible();
   await expect(page.locator('#mobilityStatus')).toHaveAttribute('role','status');
   await expect(page.locator('#mobilityStatus')).toHaveAttribute('aria-live','polite');
-  await expect(page.getByRole('spinbutton',{name:'Pickup latitude',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Choose pickup',exact:true})).toBeVisible();
   await fillIntent(page);
   await page.locator('#mobilityCreate').focus();
   await expect(page.locator('#mobilityCreate')).toBeFocused();

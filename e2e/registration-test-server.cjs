@@ -13,6 +13,9 @@ if(process.env.QA_DISPOSABLE_REGISTRATION!=='YES'||db.hostname!=='127.0.0.1'||
   throw Error('Registration browser tests require disposable loopback database');
 const dir=process.env.REGISTRATION_FIXTURE_DIR;
 const origin='https://127.0.0.1:4199',upstream=4198;
+// The standalone synthetic QA preview also exercises the map backed by this
+// same freshly initialized loopback PostGIS database. Normal e2e stays scoped.
+const syntheticMobility=process.env.QA_SYNTHETIC_MOBILITY_TEST==='YES';
 (async()=>{
   const pool=new Pool({connectionString:db.href});
   const runtimePassword=crypto.randomBytes(32).toString('hex');
@@ -37,8 +40,8 @@ const origin='https://127.0.0.1:4199',upstream=4198;
     '-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1'],{stdio:'ignore'});
   const child=spawn(process.execPath,['-r',path.join(__dirname,'registration-provider-fixture.cjs'),'server.js'],{
     env:{...process.env,OTP_DATABASE_URL:runtimeUrl.href,PORT:String(upstream),NODE_ENV:'production',APP_ENV:'staging',
-      ENABLE_CLUSTER:'false',AUTH_OTP_BACKEND:'postgres',RIDES_BACKEND:'sqlite',
-      MOBILITY_MATCHING_ENABLED:'false',OTP_DB_SSL:'false',ALLOW_DEV_OTP:'false',
+      ENABLE_CLUSTER:'false',AUTH_OTP_BACKEND:'postgres',RIDES_BACKEND:syntheticMobility?'postgres':'sqlite',
+      MOBILITY_MATCHING_ENABLED:syntheticMobility?'true':'false',OTP_DB_SSL:'false',ALLOW_DEV_OTP:'false',
       OTP_HMAC_KEY:'synthetic-registration-browser-hmac-not-live',
       OTP_SECRET:'synthetic-registration-browser-otp-not-live',
       STAGING_BASIC_AUTH_PASSWORD:'synthetic-registration-browser-basic-not-live',

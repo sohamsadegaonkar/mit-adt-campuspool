@@ -1,0 +1,4 @@
+# Preserve exact upstream package bytes and integrity hashes on every platform.
+leaflet.js -text -diff
+leaflet.css -text -diff
+LICENSE -text -diff
