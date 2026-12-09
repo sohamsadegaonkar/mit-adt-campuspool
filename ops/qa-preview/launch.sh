@@ -29,7 +29,11 @@ while IFS= read -r key; do
         die 'inherited database data path' ;;
     PG_MAJOR|PG_VERSION|PG_SHA256|PG_DEB_VERSION|POSTGIS_MAJOR|POSTGIS_VERSION|GOSU_VERSION)
       [[ $profile == render ]] || die 'database image metadata in local profile' ;;
-    *) die 'unexpected inherited environment key' ;;
+    *)
+      # Private platform logs may show a variable NAME, not its value.
+      [[ $profile == render && $key =~ ^[A-Z_][A-Z0-9_]{0,63}$ ]] \
+        && die "unexpected inherited environment name: $key"
+      die 'unexpected inherited environment key' ;;
   esac
 done < <(compgen -e)
 
