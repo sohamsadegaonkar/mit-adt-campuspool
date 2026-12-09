@@ -14,6 +14,7 @@ profile=${CP_QA_PROFILE:-local}
 [[ ${APP_ENV-} != production && ${NODE_ENV-} != production ]] || die 'production profile'
 [[ $EUID -ne 0 ]] || die 'must run as a non-root user'
 
+unexpected=()
 while IFS= read -r key; do
   [[ ! $key =~ (TWILIO|RESEND|BREVO|MSG91|SENDGRID|MAILGUN|VONAGE|SMTP|OTP_HMAC|OTP_SECRET|SMS_PROVIDER|EMAIL_PROVIDER|GOOGLE_MAPS|SUPABASE|FIREBASE|AWS_|AZURE_|_API_KEY|_TOKEN|_CREDENTIAL) ]] ||
     die 'inherited provider or application credential key'
@@ -23,6 +24,9 @@ while IFS= read -r key; do
       [[ $profile == local ]] || die 'local launcher override in Render profile' ;;
     PORT|RENDER|RENDER_SERVICE_NAME|RENDER_EXTERNAL_HOSTNAME|RENDER_EXTERNAL_URL|RENDER_SERVICE_ID|RENDER_SERVICE_TYPE|RENDER_INSTANCE_ID|RENDER_GIT_REPO_SLUG|RENDER_GIT_BRANCH|RENDER_GIT_COMMIT|RENDER_REGION|RENDER_DISCOVERY_SERVICE|RENDER_PROJECT_ID|RENDER_CPU_COUNT|RENDER_WEB_CONCURRENCY|WEB_CONCURRENCY|IS_PULL_REQUEST|CI)
       [[ $profile == render ]] || die 'Render metadata in local profile' ;;
+    KUBERNETES_PORT|KUBERNETES_PORT_443_TCP|KUBERNETES_PORT_443_TCP_ADDR|KUBERNETES_PORT_443_TCP_PORT|KUBERNETES_PORT_443_TCP_PROTO|KUBERNETES_SERVICE_HOST|KUBERNETES_SERVICE_PORT|KUBERNETES_SERVICE_PORT_HTTPS)
+      # Standard container service metadata; never used or passed to child processes.
+      [[ $profile == render ]] || die 'container metadata in local profile' ;;
     PGDATA)
       # The base image declares this unused variable; never use it to start a DB.
       [[ $profile == render && $PGDATA == /var/lib/postgresql/qa-preview-unused ]] ||
@@ -30,12 +34,15 @@ while IFS= read -r key; do
     PG_MAJOR|PG_VERSION|PG_SHA256|PG_DEB_VERSION|POSTGIS_MAJOR|POSTGIS_VERSION|GOSU_VERSION)
       [[ $profile == render ]] || die 'database image metadata in local profile' ;;
     *)
-      # Private platform logs may show a variable NAME, not its value.
-      [[ $profile == render && $key =~ ^[A-Z_][A-Z0-9_]{0,63}$ ]] \
-        && die "unexpected inherited environment name: $key"
-      die 'unexpected inherited environment key' ;;
+      # Private platform logs can show validated variable names, never values.
+      if [[ $profile == render && $key =~ ^[A-Z_][A-Z0-9_]{0,63}$ ]]; then
+        unexpected+=("$key")
+      else
+        die 'unexpected inherited environment key'
+      fi ;;
   esac
 done < <(compgen -e)
+(( ${#unexpected[@]} == 0 )) || die "unexpected inherited environment names: ${unexpected[*]}"
 
 # The separate QA launcher must never accept a real app environment tag.
 [[ -z ${APP_ENV-} || ${APP_ENV-} == qa-disposable ]] || die 'wrong app environment'
