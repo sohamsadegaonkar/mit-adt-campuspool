@@ -134,7 +134,7 @@ function start(cfg){
       const read=staticPaths.has(u.pathname)||reads.has(u.pathname)||u.pathname==='/__qa/identity';
       if(m==='GET'?!read:!(auth.has(a)||writes.has(u.pathname)||reset))return reply(res,404,{error:'Not a QA route'});
       c=getCase(req,res,entry);
-      if(!c)return reply(res,409,{error:'Start a fictional case from the QA home page'});
+      if(!c)return reply(res,409,{error:'Test case unavailable',message:'Reload the QA page to start a fresh fictional test.'});
       if(m==='GET'&&u.pathname==='/__qa/identity')return reply(res,200,{email:c.email,phone:c.phone});
       let body=Buffer.alloc(0), payload={};
       if(m==='POST'){
@@ -146,7 +146,7 @@ function start(cfg){
         try{payload=body.length?JSON.parse(body):{};}catch{return reply(res,400,{error:'Invalid JSON'});}
         if(!payload||Array.isArray(payload)||typeof payload!=='object')return reply(res,400,{error:'Invalid JSON object'});
       }
-      if(!allowed(c,m==='POST'?a:null,payload,u))return reply(res,403,{error:'Use this browser’s assigned fictional contact.'});
+      if(!allowed(c,m==='POST'?a:null,payload,u))return reply(res,403,{error:'Fictional contact required',message:'Use the fictional contact assigned to this browser. Reload the QA page if test details are missing.'});
       const mock=m==='POST'?capture(a,payload,c):null;
       if(mock){
         captureFile=path.join(cfg.directory,crypto.createHash('sha256').update(mock[0]+':'+mock[1]).digest('hex'));
