@@ -2,7 +2,6 @@
 (() => {
   // Full local Pune-area basemap. Camera positions never leave the QA origin.
   const COVERAGE=[[18.288,73.565],[18.782,74.23]];
-  const ORIGIN=[18.525,73.918];
   const ATTR='© <a href="/__qa/pune-map-notice.txt" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Protomaps';
   // Approximate neighborhood centers, not verified pickup bays or street addresses.
   const LANDMARKS=[
@@ -33,7 +32,7 @@
     map.on('resize',fit);
     return bounds;
   }
-  function labelPicker(map){
+  function labelPicker(map,tiles){
     const viewport=document.getElementById('mobilityMapViewport');
     if(!viewport)return;
     let controls=document.getElementById('cpQaPuneControls');
@@ -46,31 +45,37 @@
     label.textContent='Jump to a Pune landmark';
     const select=document.createElement('select');
     select.id=label.htmlFor;
+    select.disabled=true;
     select.style.cssText='background:#fff;color:#183429;border:1px solid #9eada2;border-radius:7px;padding:6px 10px;max-width:100%';
     select.add(new Option('Choose an area…',''));
     for(let i=0;i<LANDMARKS.length;i++)select.add(new Option(LANDMARKS[i][0],String(i)));
     select.addEventListener('change',()=>{
       const item=select.value===''?null:LANDMARKS[Number(select.value)];
-      if(!item)return;
+      if(!item||select.disabled)return;
       const latlng=L.latLng(item[1],item[2]);
-      map.setView(latlng,Math.max(map.getZoom(),14),{animate:false});
+      // Preview on the ready map before recentering/zooming starts a fresh load.
       map.fire('click',{latlng});
+      map.setZoom(Math.max(map.getZoom(),14),{animate:false});
     });
     const overview=document.createElement('button');
     overview.type='button';
     overview.className='cp-button cp-button-secondary';
     overview.textContent='Pune overview';
+    overview.disabled=true;
     overview.addEventListener('click',()=>{
       select.value='';
-      map.setView(ORIGIN,map.getMinZoom(),{animate:false});
+      map.setZoom(map.getMinZoom(),{animate:false});
     });
+    const setReady=ready=>{select.disabled=overview.disabled=!ready;};
+    tiles.on('loading tileerror',()=>setReady(false));
+    tiles.on('load',()=>setReady(true));
     controls.append(label,select,overview);
     viewport.before(controls);
     map.once('unload',()=>controls.remove());
     viewport.ownerDocument.getElementById('mobilityMapEditor')?.setAttribute('data-pune-coverage','local');
   }
   window.CampusPoolQAPune={
-    picker:(map)=>{contain(map);labelPicker(map);return layer();},
+    picker:(map)=>{contain(map);const tiles=layer();labelPicker(map,tiles);return tiles;},
     overview:(map)=>{contain(map);map.attributionControl?.setPrefix('Leaflet');return layer();},
   };
 })();
