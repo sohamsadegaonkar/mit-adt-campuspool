@@ -86,7 +86,10 @@ net.Server.prototype.listen=function (...all) {
 function lookup(host,...args){
   const cb=args.at(-1);
   if (typeof cb!=='function') deny('unsupported DNS use');
-  if (host!=='127.0.0.1') return queueMicrotask(()=>cb(Error('QA runtime guard: external DNS refused')));
+  // Node's listener resolves its literal wildcard through this callback hook.
+  // Synthesize it without DNS; the outbound socket guard stays loopback-only.
+  const gatewayBindLiteral=role==='gateway' && allowedBind==='0.0.0.0' && host===allowedBind;
+  if (host!=='127.0.0.1' && !gatewayBindLiteral) return queueMicrotask(()=>cb(Error('QA runtime guard: external DNS refused')));
   return queueMicrotask(()=>args[0]?.all ? cb(null,[{address:host,family:4}]) : cb(null,host,4));
 }
 dns.lookup=lookup;
