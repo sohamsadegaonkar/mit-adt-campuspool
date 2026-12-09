@@ -66,6 +66,14 @@ function mapScript(source){
   if(!layer.test(source))throw Error('Missing pinned map layer in QA picker');
   return source
     .replace(layer,'root.CampusPoolQAPune.picker(map)')
+    .replace("map.on('click',event=>{if(sameEdit())preview(toPoint(event.latlng.lat,event.latlng.lng));});",
+      "map.on('click',event=>{if(!sameEdit())return;const point=toPoint(event.latlng.lat,event.latlng.lng);"+
+      "if(state.mapStatus==='loading'){edit.pendingPunePin=point;return;}preview(point);});")
+    .replace("stopMapTimer();state.mapStatus='ready';renderEditor();",
+      "stopMapTimer();state.mapStatus='ready';renderEditor();"+
+      "if(edit.pendingPunePin){const pin=edit.pendingPunePin;edit.pendingPunePin=null;preview(pin);}")
+    .replace("edit.dragging=false;\n    edit.retrying=false;",
+      "edit.dragging=false;\n    edit.pendingPunePin=null;\n    edit.retrying=false;")
     .replace("    if(!values.earliest||!values.latest||!Number.isFinite(start)||!Number.isFinite(end)||",
       "    if(!values.earliest||!values.latest||!Number.isFinite(start)||!Number.isFinite(end))throw Error('Enter both departure times.');\n"+
       "    if(end<=start)throw Error('Latest departure must be after earliest. If the trip crosses midnight, choose the next date.');\n"+
