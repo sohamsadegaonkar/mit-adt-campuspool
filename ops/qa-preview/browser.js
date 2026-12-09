@@ -82,6 +82,7 @@
     if(!shown(modal)){
       if(pendingActivationFocus&&signedIn){
         pendingActivationFocus=false;
+        if(shown(byId('welcomePopModal')))window.closeWelcomePopScreen?.();
         const next=nextPanel?.querySelector('button');
         if(next)next.focus();
       }
@@ -100,7 +101,9 @@
         say(byId('verifyEmailOtpBtn'),label);
         const info=byId('emailOtpInboxBanner')?.querySelector('p');
         say(info,codes.has('login')?'A fake sign-in code was filled. No email was sent.':'No fake sign-in code appeared. If you just verified email, wait for the resend timer. New test users should finish signup first.');
-        const targetNote=byId('emailOtpTargetDisplay')?.parentElement.querySelector('p');
+        const target=byId('emailOtpTargetDisplay');
+        say(target?.previousElementSibling,'Fictional sign-in code');
+        const targetNote=target?.parentElement.querySelector('p');
         say(targetNote,'Use the fictional code below. Do not check your inbox.');
         say(guide,codes.has('login')?'Sign in · Select '+label+'.':'Sign in · No fake code yet. Wait for Resend OTP, or go back to signup.');
       }else{
@@ -203,7 +206,9 @@
     info.textContent='Fictional records only. We supply the contacts and codes. No texts or emails are sent.';
     welcome=button('Start test signup',()=>{
       const initial=byId('welcomeRegisterBtn');
-      if(shown(initial))initial.click();
+      // Use the existing explicit welcome action even before its delayed modal opens.
+      // It records the visit and prevents a late welcome overlay from blocking signup.
+      if(initial)initial.click();
       else window.openAuthModal?.('register');
     },true);
     const welcomeRegister=byId('welcomeRegisterBtn');
