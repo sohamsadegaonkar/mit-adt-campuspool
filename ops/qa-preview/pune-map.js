@@ -80,7 +80,6 @@
     if(controls)controls.remove();
     controls=document.createElement('div');
     controls.id='cpQaPuneControls';
-    controls.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 8px;font-size:13px';
     const label=document.createElement('label');
     label.htmlFor='cpQaPuneLandmark';
     label.textContent='Jump to a Pune landmark';

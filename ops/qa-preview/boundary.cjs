@@ -18,6 +18,14 @@ const permissions='geolocation=(), camera=(), microphone=(), payment=()';
 const puneRenderer='/__qa/assets/pune/protomaps-leaflet.js';
 const placeholder='/__qa/assets/tile.png';
 const leaflet='/__qa/assets/leaflet/';
+const pinStyles='<style id="cpQaPunePinStyles">'+
+  '#mobilityMapEditor[data-pune-coverage=local]{grid-template-columns:minmax(0,1fr)}'+
+  '#mobilityMapEditor[data-pune-coverage=local]>*{min-width:0}'+
+  '#mobilityMapEditor[data-pune-coverage=local] #mobilityMap{height:clamp(308px, 43vh, 410px);width:100%}'+
+  '#cpQaPuneControls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:2px 0;font-size:13px}'+
+  '#cpQaPinAddressBlock{padding:10px 12px;border:1px solid #b8c8bb;border-radius:10px;background:#f7faf6;color:#203629}'+
+  '#cpQaPinAddressBlock p{margin:0}#cpQaPinAddressBlock p:first-child{font-size:12px;color:#42584a}'+
+  '#mobilityMapNotice:empty{display:none}</style>';
 const fixedAssets=new Map([
   [leaflet+'leaflet.js',['leaflet/leaflet.js','text/javascript; charset=utf-8']],
   [leaflet+'leaflet.css',['leaflet/leaflet.css','text/css; charset=utf-8']],
@@ -51,12 +59,12 @@ function html(source){
     .replace(/L\.tileLayer\('https:\/\/\{s\}\.basemaps\.cartocdn\.com[^']+'\s*,\s*\{[^}]+\}\)\.addTo\((campusLeafletMapInstance|gpsTrackerMapInstance)\)/g,
       (_match,map)=>'window.CampusPoolQAPune.overview('+map+').addTo('+map+')')
     .replace(/<p id="mobilityMapHelp"[^>]*>[\s\S]*?<\/p>/,
-      '<p id="mobilityMapHelp" class="sr-only">Move the map to locate the pin. On a keyboard, focus the map and use the arrow keys.</p>')
+      '<p id="mobilityMapHelp" hidden>Arrow keys pan the map.</p>')
     .replace(/<div[^>]+aria-label="Move preview pin"[^>]*>[\s\S]*?<\/div>/,'')
     .replace('<p id="mobilityMapNotice"', '<div id="cpQaPinAddressBlock" class="rounded-xl border p-3" hidden><p class="text-sm">Nearby address</p><p id="cpQaPinAddress" class="font-bold" role="status" aria-live="polite"></p></div><p id="mobilityMapNotice"')
     .replace(/(<button id="mobilityCreate"[^>]*>[^<]+<\/button>)/,
       '<div class="flex items-center gap-2 flex-wrap"><button id="cpQaSuggestedWindow" type="button" class="cp-button cp-button-secondary">Use a 1-hour window</button>$1</div><p id="cpQaSaveStatus" class="text-sm font-semibold" role="status" aria-live="polite"></p>')
-    .replace(/<\/head>/i,'<script src="'+puneRenderer+'"></script><script src="/__qa/pune-address.js"></script><script src="/__qa/pune-map.js"></script></head>')
+    .replace(/<\/head>/i,pinStyles+'<script src="'+puneRenderer+'"></script><script src="/__qa/pune-address.js"></script><script src="/__qa/pune-map.js"></script></head>')
     .replaceAll('navigator.geolocation','window.__campusPoolQADevicePosition')
     .replace(/<head[^>]*>/i,x=>x+'<script src="/__qa/browser.js"></script>');
 }
@@ -82,7 +90,7 @@ function mapScript(source){
     .replace("byId('mobility'+mode+'Summary').textContent=state.confirmed[mode]?'Confirmed · Pinned location':'Not confirmed';",
       "root.CampusPoolQAPune.describeRow(mode,state.confirmed[mode]);")
     .replace(/mapNotice\(candidate\?'Pin preview selected[^\n]+\n\s*'Nothing selected[^\n]+/,
-      "mapNotice(candidate?'':'Move the pin to choose a location.');")
+      "mapNotice('');")
     .replace("    const label=pointKind(mode);\n    byId('mobilityMapEditor')",
       "    const label=pointKind(mode);\n    root.CampusPoolQAPune.describe(candidate);\n    byId('mobilityMapEditor')")
     .replace("event.preventDefault();if(state.busy||!state.enabled||state.intent)return;",
