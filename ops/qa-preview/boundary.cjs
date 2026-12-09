@@ -15,7 +15,7 @@ const policy=[
   "form-action 'self'",
 ].join('; ');
 const permissions='geolocation=(), camera=(), microphone=(), payment=()';
-const tile='/__qa/tiles/{z}/{x}/{y}.png';
+const puneRenderer='/__qa/assets/pune/protomaps-leaflet.js';
 const placeholder='/__qa/assets/tile.png';
 const leaflet='/__qa/assets/leaflet/';
 const fixedAssets=new Map([
@@ -24,15 +24,16 @@ const fixedAssets=new Map([
   [leaflet+'LICENSE',['leaflet/LICENSE','text/plain; charset=utf-8']],
   ...['layers.png','layers-2x.png','marker-icon.png','marker-icon-2x.png','marker-shadow.png'].map(f=>[leaflet+'images/'+f,['leaflet/images/'+f,'image/png']]),
   [placeholder,['tile.png','image/png']],
+  [puneRenderer,['pune/protomaps-leaflet.js','text/javascript; charset=utf-8']],
+  ['/__qa/assets/pune/protomaps-leaflet.LICENSE',['pune/protomaps-leaflet.LICENSE','text/plain; charset=utf-8']],
 ]);
-function assetFor(urlPath){
-  const exact=fixedAssets.get(urlPath);
-  if(exact)return exact;
-  const m=urlPath.match(/^\/__qa\/tiles\/([0-9]{1,2})\/([0-9]{1,6})\/([0-9]{1,6})\.png$/);
-  if(!m)return null;
-  const [z,x,y]=m.slice(1).map(Number);
-  if(z>19||x>=2**z||y>=2**z)return null;
-  return fixedAssets.get(placeholder);
+function assetFor(urlPath){return fixedAssets.get(urlPath)||null;}
+function archiveRange(header,size){
+  const parts=typeof header==='string'&&header.match(/^bytes=([0-9]{1,10})-([0-9]{1,10})$/);
+  if(!parts||!Number.isSafeInteger(size)||size<1)return null;
+  const start=Number(parts[1]),end=Math.min(Number(parts[2]),size-1);
+  if(start>end||end-start+1>2*1024*1024)return null;
+  return {start,end};
 }
 function html(source){
   if(!/<head[^>]*>/i.test(source))throw Error('Missing QA markup');
@@ -45,13 +46,18 @@ function html(source){
     .replace(/onerror="handleQrError\(this\)"/g,'')
     .replace(/const (qrCodeUrl|qrUrl) = \x60https:\/\/api\.qrserver\.com\/[^\x60]+\x60;/g,(_,name)=>'const '+name+' = "'+placeholder+'";')
     .replace(/iframe\.src = \x60https:\/\/maps\.google\.com\/[^\x60]+\x60;/g,'iframe.removeAttribute("src");')
-    .replaceAll('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',tile)
+    .replaceAll('Campus Gates &amp; Live Map','Campus Gates &amp; Pune Map')
+    .replaceAll('attributionControl: false','attributionControl: true')
+    .replace(/L\.tileLayer\('https:\/\/\{s\}\.basemaps\.cartocdn\.com[^']+'\s*,\s*\{[^}]+\}\)\.addTo\((campusLeafletMapInstance|gpsTrackerMapInstance)\)/g,
+      (_match,map)=>'window.CampusPoolQAPune.overview('+map+').addTo('+map+')')
+    .replace(/<\/head>/i,'<script src="'+puneRenderer+'"></script><script src="/__qa/pune-map.js"></script></head>')
     .replaceAll('navigator.geolocation','window.__campusPoolQADevicePosition')
     .replace(/<head[^>]*>/i,x=>x+'<script src="/__qa/browser.js"></script>');
 }
 function mapScript(source){
-  return source
-    .replaceAll('https://tile.openstreetmap.org/{z}/{x}/{y}.png',tile)
-    .replaceAll('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors','CampusPool QA · synthetic grid');
+  // Apply only to the exact picker layer; don't change confirm, save, or error handling.
+  const layer=/root\.L\.tileLayer\('https:\/\/tile\.openstreetmap\.org\/\{z\}\/\{x\}\/\{y\}\.png',\s*\{[\s\S]*?\}\)/;
+  if(!layer.test(source))throw Error('Missing pinned map layer in QA picker');
+  return source.replace(layer,'root.CampusPoolQAPune.picker(map)');
 }
-module.exports={policy,permissions,assetFor,html,mapScript};
+module.exports={policy,permissions,assetFor,archiveRange,html,mapScript};

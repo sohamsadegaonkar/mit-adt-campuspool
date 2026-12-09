@@ -41,18 +41,30 @@ test('private app cookie jar consumes removal, rejects malformed values, and is 
   storeCookies(jar,Array.from({length:12},(_,i)=>'test'+i+'=synthetic'));
   assert.equal(jar.size,8);
 });
-test('only pinned same-origin assets and bounded synthetic tile coordinates are served',()=>{
+test('only pinned same-origin renderer assets are served; synthetic tiles are gone',()=>{
   assert.deepEqual(boundary.assetFor('/__qa/assets/leaflet/leaflet.js'),['leaflet/leaflet.js','text/javascript; charset=utf-8']);
-  assert.deepEqual(boundary.assetFor('/__qa/tiles/11/1440/910.png'),['tile.png','image/png']);
+  assert.deepEqual(boundary.assetFor('/__qa/assets/pune/protomaps-leaflet.js'),['pune/protomaps-leaflet.js','text/javascript; charset=utf-8']);
+  assert.equal(boundary.assetFor('/__qa/tiles/11/1440/910.png'),null);
   for(const p of ['/__qa/tiles/20/1/1.png','/__qa/tiles/3/8/1.png','/__qa/tiles/3/-1/1.png',
     '/__qa/assets/leaflet/%2e%2e/launch.sh','/__qa/assets/leaflet/subdir/leaflet.js'])assert.equal(boundary.assetFor(p),null);
 });
-test('QA markup uses local Leaflet, no remote iframe/SMS QR resources and no navigator position path',()=>{
+test('only one bounded range of the immutable Pune PMTiles is accepted',()=>{
+  const bytes=20500760;
+  assert.deepEqual(boundary.archiveRange('bytes=0-16383',bytes),{start:0,end:16383});
+  assert.deepEqual(boundary.archiveRange('bytes=20500740-20500839',bytes),{start:20500740,end:20500759});
+  for(const r of [undefined,'bytes=0-','bytes=-32','bytes=0-1,4-6','bytes=1-0','bytes=0-3000000','bytes=20500800-20500801'])
+    assert.equal(boundary.archiveRange(r,bytes),null);
+});
+test('QA markup uses local Leaflet and Pune maps without remote resources or geolocation',()=>{
   const html=boundary.html(fs.readFileSync(path.join(__dirname,'../../index.html'),'utf8'));
   assert.match(html,/src="\/__qa\/assets\/leaflet\/leaflet\.js"/);
   assert.match(html,/href="\/__qa\/assets\/leaflet\/leaflet\.css"/);
+  assert.match(html,/src="\/__qa\/assets\/pune\/protomaps-leaflet\.js"/);
+  assert.match(html,/CampusPoolQAPune\.overview\(campusLeafletMapInstance\)/);
   assert.doesNotMatch(html,/cdn\.tailwindcss\.com|unpkg\.com|maps\.google\.com\/maps\?q=|api\.qrserver\.com|cartocdn\.com|navigator\.geolocation/);
   assert.match(boundary.permissions,/geolocation=\(\)/);
   assert.match(boundary.policy,/connect-src 'self'/);
-  assert.doesNotMatch(boundary.mapScript(fs.readFileSync(path.join(__dirname,'../../mobility-ui.js'),'utf8')),/openstreetmap\.org/);
+  const picker=boundary.mapScript(fs.readFileSync(path.join(__dirname,'../../mobility-ui.js'),'utf8'));
+  assert.match(picker,/CampusPoolQAPune\.picker\(map\)/);
+  assert.doesNotMatch(picker,/openstreetmap\.org|synthetic grid/);
 });

@@ -1,0 +1,12 @@
+CampusPool QA • Pune-area Leaflet basemap
+Map data © OpenStreetMap contributors, Open Data Commons Open Database License (ODbL):
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+Protomaps Basemap v4.15.2 uses OpenStreetMap and Natural Earth:
+https://docs.protomaps.com/basemaps/layers
+Source archive: https://build.protomaps.com/20261206.pmtiles
+To reproduce the local database extract:
+pmtiles extract https://build.protomaps.com/20261206.pmtiles pune.pmtiles --bbox=73.565,18.288,74.230,18.782 --minzoom=8 --maxzoom=15
+The renderer Protomaps for Leaflet v5.0.0 is BSD 3-Clause:
+https://github.com/protomaps/protomaps-leaflet
+Landmark jump points are approximate area centers. No live traffic, GPS or route guidance.

@@ -94,8 +94,34 @@ function start(cfg){
   const ca=fs.readFileSync(path.join(cfg.directory,'tls.crt'));
   const script=fs.readFileSync(path.join(__dirname,'browser.js'));
   const assetRoot=path.join(__dirname,'assets');
-  // A manifest miss is a startup error rather than a fallback to a live CDN.
-  for(const filename of ['leaflet/leaflet.js','leaflet/leaflet.css','tile.png']) fs.accessSync(path.join(assetRoot,filename),fs.constants.R_OK);
+  // An asset miss is a startup error, never a fallback to a live tile provider.
+  for(const filename of ['leaflet/leaflet.js','leaflet/leaflet.css','tile.png','pune/protomaps-leaflet.js']) fs.accessSync(path.join(assetRoot,filename),fs.constants.R_OK);
+  const mapScript=fs.readFileSync(path.join(__dirname,'pune-map.js'));
+  const mapNotice=fs.readFileSync(path.join(__dirname,'pune-map-notice.txt'));
+  const archive=path.join(assetRoot,'pune','pune.pmtiles');
+  const size=fs.statSync(archive).size;
+  const archiveTag='"pune-20261206-ad54a04c"';
+  if(size<1000000||size>30*1024*1024)throw Error('Pinned Pune map archive is missing');
+  function serveArchive(req,res){
+    const range=boundary.archiveRange(req.headers.range,size);
+    if(req.headers['if-match']&&req.headers['if-match']!==archiveTag){
+      return reply(res,412,{error:'Map snapshot changed. Reload the preview.'});
+    }
+    if(!range){
+      res.setHeader('Content-Range','bytes */'+size);
+      return reply(res,416,{error:'Use a bounded byte range for the Pune snapshot.'});
+    }
+    const {start,end}=range;
+    res.writeHead(206,{
+      'Content-Type':'application/octet-stream','Accept-Ranges':'bytes',
+      'Content-Range':'bytes '+start+'-'+end+'/'+size,'Content-Length':end-start+1,
+      ETag:archiveTag,'Cache-Control':'public, max-age=3600',
+    });
+    const input=fs.createReadStream(archive,{start,end});
+    input.on('error',()=>res.destroy());
+    res.on('close',()=>input.destroy());
+    input.pipe(res);
+  }
   const cases=new Map();let issued=0;
   const secure=cfg.origin.protocol==='https:', cookie=secure?'__Host-cp_qa_case':'cp_qa_case';
   function getCase(req,res,create){
@@ -126,6 +152,9 @@ function start(cfg){
         return reply(res,response.status===200?200:503,{qa:response.status===200,syntheticOnly:true});
       }
       if(m==='GET'&&u.pathname==='/__qa/browser.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(script);}
+      if(m==='GET'&&u.pathname==='/__qa/pune-map.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(mapScript);}
+      if(m==='GET'&&u.pathname==='/__qa/pune-map-notice.txt'){res.setHeader('Content-Type','text/plain; charset=utf-8');return res.end(mapNotice);}
+      if(m==='GET'&&u.pathname==='/__qa/pune.pmtiles')return serveArchive(req,res);
       const asset=m==='GET'?boundary.assetFor(u.pathname):null;
       if(asset){res.setHeader('Content-Type',asset[1]);return res.end(fs.readFileSync(path.join(assetRoot,asset[0])));}
       const a=u.pathname.startsWith('/api/auth/')?u.pathname.slice('/api/auth/'.length):null;

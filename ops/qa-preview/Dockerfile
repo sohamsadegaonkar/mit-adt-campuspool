@@ -21,6 +21,11 @@ COPY package.json package-lock.json ./
 RUN npm_config_nodedir=/usr/local npm_config_build_from_source=true \
     node /usr/local/lib/node_modules/npm/bin/npm-cli.js ci --omit=dev --no-audit --no-fund
 
+FROM base AS qa-map-data
+WORKDIR /tmp/qa-map-data
+COPY ops/qa-preview/prepare-pune-map.sh ./prepare-pune-map.sh
+RUN /bin/bash ./prepare-pune-map.sh
+
 FROM base AS qa
 WORKDIR /app
 # Do not copy the checkout wholesale: no .env files, snapshots or local work.
@@ -31,6 +36,8 @@ COPY stage1-otp/migrations/*.sql /app/stage1-otp/migrations/
 COPY e2e/registration-test-server.cjs e2e/registration-provider-fixture.cjs /app/e2e/
 COPY ops/qa-preview/launch.sh ops/qa-preview/egress-guard.cjs ops/qa-preview/gateway.cjs ops/qa-preview/browser.js ops/qa-preview/boundary.cjs /app/ops/qa-preview/
 COPY ops/qa-preview/assets/ /app/ops/qa-preview/assets/
+COPY ops/qa-preview/pune-map.js ops/qa-preview/pune-map-notice.txt /app/ops/qa-preview/
+COPY --from=qa-map-data /tmp/qa-map-data/output/ /app/ops/qa-preview/assets/pune/
 USER campusqa:campusqa
 ENV HOME=/home/campusqa \
     PGDATA=/var/lib/postgresql/qa-preview-unused \
