@@ -1,7 +1,7 @@
 # Separate public-shaped synthetic QA image. Never the repository default image.
 # From repository root: docker build -f ops/qa-preview/Dockerfile .
 FROM node:24-bookworm-slim AS node24
-FROM postgis/postgis:17-3.5 AS base
+FROM postgis/postgis:17-3.7 AS base
 USER root
 COPY --from=node24 /usr/local/bin/node /usr/local/bin/node
 RUN apt-get update && apt-get install -y --no-install-recommends \
