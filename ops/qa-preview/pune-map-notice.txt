@@ -9,4 +9,4 @@ To reproduce the local database extract:
 pmtiles extract https://build.protomaps.com/20261206.pmtiles pune.pmtiles --bbox=73.565,18.288,74.230,18.782 --minzoom=8 --maxzoom=15
 The renderer Protomaps for Leaflet v5.0.0 is BSD 3-Clause:
 https://github.com/protomaps/protomaps-leaflet
-Landmark jump points are approximate area centers. No live traffic, GPS or route guidance.
+Landmark jump points are approximate area centers. Nearby addresses are looked up locally from mapped street and place names; not exact property addresses. No live traffic, GPS or route guidance.

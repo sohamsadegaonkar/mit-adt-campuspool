@@ -97,6 +97,7 @@ function start(cfg){
   // An asset miss is a startup error, never a fallback to a live tile provider.
   for(const filename of ['leaflet/leaflet.js','leaflet/leaflet.css','tile.png','pune/protomaps-leaflet.js']) fs.accessSync(path.join(assetRoot,filename),fs.constants.R_OK);
   const mapScript=fs.readFileSync(path.join(__dirname,'pune-map.js'));
+  const addressScript=fs.readFileSync(path.join(__dirname,'pune-address.js'));
   const mapNotice=fs.readFileSync(path.join(__dirname,'pune-map-notice.txt'));
   const archive=path.join(assetRoot,'pune','pune.pmtiles');
   const size=fs.statSync(archive).size;
@@ -153,6 +154,7 @@ function start(cfg){
       }
       if(m==='GET'&&u.pathname==='/__qa/browser.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(script);}
       if(m==='GET'&&u.pathname==='/__qa/pune-map.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(mapScript);}
+      if(m==='GET'&&u.pathname==='/__qa/pune-address.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(addressScript);}
       if(m==='GET'&&u.pathname==='/__qa/pune-map-notice.txt'){res.setHeader('Content-Type','text/plain; charset=utf-8');return res.end(mapNotice);}
       if(m==='GET'&&u.pathname==='/__qa/pune.pmtiles')return serveArchive(req,res);
       const asset=m==='GET'?boundary.assetFor(u.pathname):null;

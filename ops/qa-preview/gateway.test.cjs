@@ -61,10 +61,26 @@ test('QA markup uses local Leaflet and Pune maps without remote resources or geo
   assert.match(html,/href="\/__qa\/assets\/leaflet\/leaflet\.css"/);
   assert.match(html,/src="\/__qa\/assets\/pune\/protomaps-leaflet\.js"/);
   assert.match(html,/CampusPoolQAPune\.overview\(campusLeafletMapInstance\)/);
+  assert.match(html,/id="cpQaPinAddress"/);
+  assert.match(html,/id="cpQaSaveStatus"/);
+  assert.doesNotMatch(html,/data-mobility-direction=/);
   assert.doesNotMatch(html,/cdn\.tailwindcss\.com|unpkg\.com|maps\.google\.com\/maps\?q=|api\.qrserver\.com|cartocdn\.com|navigator\.geolocation/);
   assert.match(boundary.permissions,/geolocation=\(\)/);
   assert.match(boundary.policy,/connect-src 'self'/);
   const picker=boundary.mapScript(fs.readFileSync(path.join(__dirname,'../../mobility-ui.js'),'utf8'));
   assert.match(picker,/CampusPoolQAPune\.picker\(map\)/);
-  assert.doesNotMatch(picker,/openstreetmap\.org|synthetic grid/);
+  assert.doesNotMatch(picker,/openstreetmap\.org|synthetic grid|Pin preview selected/);
+});
+
+test('reversed or stale dates produce specific messages, and a real midnight window saves',()=>{
+  const context={module:{exports:{}}};
+  require('node:vm').runInNewContext(boundary.mapScript(fs.readFileSync(path.join(__dirname,'../../mobility-ui.js'),'utf8')),context);
+  const build=context.module.exports.buildIntentPayload;
+  const fields={pickupLat:18.5289,pickupLon:73.8744,dropoffLat:18.4905,dropoffLon:74.0255,earliest:'2026-12-09T23:26:00+05:30'};
+  const now=Date.parse('2026-12-09T23:25:00+05:30');
+  assert.throws(()=>build({...fields,latest:'2026-12-09T00:30:00+05:30'},now),/next date/);
+  assert.throws(()=>build({...fields,latest:''},now),/both departure times/);
+  assert.throws(()=>build({...fields,earliest:'2026-12-08T23:26:00+05:30',latest:'2026-12-09T00:30:00+05:30'},now),/has passed/);
+  const saved=build({...fields,latest:'2026-12-10T00:30:00+05:30'},now);
+  assert.equal(Date.parse(saved.latestDeparture)-Date.parse(saved.earliestDeparture),64*60*1000);
 });

@@ -32,6 +32,47 @@
     map.on('resize',fit);
     return bounds;
   }
+  function nearKnown(point){
+    if(!point)return '';
+    const spot=L.latLng(point.lat,point.lon);
+    const match=LANDMARKS.find(it=>spot.distanceTo(L.latLng(it[1],it[2]))<24);
+    return match?.[0]||'';
+  }
+  function address(node,point){
+    window.CampusPoolQAPuneAddress?.write(node,point,nearKnown(point));
+  }
+  function describe(point){
+    const item=document.getElementById('cpQaPinAddressBlock');
+    if(item)item.hidden=!point;
+    address(document.getElementById('cpQaPinAddress'),point);
+  }
+  function describeRow(mode,point){
+    const node=document.getElementById('mobility'+mode+'Summary');
+    address(node,point);
+    if(node&&!point)node.textContent='Not confirmed';
+  }
+  function shortDate(value){
+    const two=n=>String(n).padStart(2,'0');
+    return value.getFullYear()+'-'+two(value.getMonth()+1)+'-'+two(value.getDate())+'T'+two(value.getHours())+':'+two(value.getMinutes());
+  }
+  function formStatus(text){
+    const node=document.getElementById('cpQaSaveStatus');
+    if(node){node.textContent=text;node.style.color=text.startsWith('A 1-hour')?'#164e36':'#9f1239';}
+  }
+  window.addEventListener('DOMContentLoaded',()=>{
+    const form=document.getElementById('mobilityIntentForm');
+    if(!form)return;
+    // All date/pin validation is still done by the original handler.
+    form.noValidate=true;
+    for(const id of ['mobilityEarliest','mobilityLatest'])document.getElementById(id)?.addEventListener('input',()=>formStatus(''));
+    document.getElementById('cpQaSuggestedWindow')?.addEventListener('click',()=>{
+      const start=new Date(Math.ceil((Date.now()+10*60000)/300000)*300000);
+      const end=new Date(start.getTime()+3600000);
+      document.getElementById('mobilityEarliest').value=shortDate(start);
+      document.getElementById('mobilityLatest').value=shortDate(end);
+      formStatus('A 1-hour departure window is set.');
+    });
+  },{once:true});
   function labelPicker(map,tiles){
     const viewport=document.getElementById('mobilityMapViewport');
     if(!viewport)return;
@@ -75,6 +116,7 @@
     viewport.ownerDocument.getElementById('mobilityMapEditor')?.setAttribute('data-pune-coverage','local');
   }
   window.CampusPoolQAPune={
+    describe,describeRow,formStatus,
     picker:(map)=>{contain(map);const tiles=layer();labelPicker(map,tiles);return tiles;},
     overview:(map)=>{contain(map);map.attributionControl?.setPrefix('Leaflet');return layer();},
   };

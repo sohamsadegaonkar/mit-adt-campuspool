@@ -50,7 +50,13 @@ function html(source){
     .replaceAll('attributionControl: false','attributionControl: true')
     .replace(/L\.tileLayer\('https:\/\/\{s\}\.basemaps\.cartocdn\.com[^']+'\s*,\s*\{[^}]+\}\)\.addTo\((campusLeafletMapInstance|gpsTrackerMapInstance)\)/g,
       (_match,map)=>'window.CampusPoolQAPune.overview('+map+').addTo('+map+')')
-    .replace(/<\/head>/i,'<script src="'+puneRenderer+'"></script><script src="/__qa/pune-map.js"></script></head>')
+    .replace(/<p id="mobilityMapHelp"[^>]*>[\s\S]*?<\/p>/,
+      '<p id="mobilityMapHelp" class="sr-only">Move the map to locate the pin. On a keyboard, focus the map and use the arrow keys.</p>')
+    .replace(/<div[^>]+aria-label="Move preview pin"[^>]*>[\s\S]*?<\/div>/,'')
+    .replace('<p id="mobilityMapNotice"', '<div id="cpQaPinAddressBlock" class="rounded-xl border p-3" hidden><p class="text-sm">Nearby address</p><p id="cpQaPinAddress" class="font-bold" role="status" aria-live="polite"></p></div><p id="mobilityMapNotice"')
+    .replace(/(<button id="mobilityCreate"[^>]*>[^<]+<\/button>)/,
+      '<div class="flex items-center gap-2 flex-wrap"><button id="cpQaSuggestedWindow" type="button" class="cp-button cp-button-secondary">Use a 1-hour window</button>$1</div><p id="cpQaSaveStatus" class="text-sm font-semibold" role="status" aria-live="polite"></p>')
+    .replace(/<\/head>/i,'<script src="'+puneRenderer+'"></script><script src="/__qa/pune-address.js"></script><script src="/__qa/pune-map.js"></script></head>')
     .replaceAll('navigator.geolocation','window.__campusPoolQADevicePosition')
     .replace(/<head[^>]*>/i,x=>x+'<script src="/__qa/browser.js"></script>');
 }
@@ -58,6 +64,27 @@ function mapScript(source){
   // Apply only to the exact picker layer; don't change confirm, save, or error handling.
   const layer=/root\.L\.tileLayer\('https:\/\/tile\.openstreetmap\.org\/\{z\}\/\{x\}\/\{y\}\.png',\s*\{[\s\S]*?\}\)/;
   if(!layer.test(source))throw Error('Missing pinned map layer in QA picker');
-  return source.replace(layer,'root.CampusPoolQAPune.picker(map)');
+  return source
+    .replace(layer,'root.CampusPoolQAPune.picker(map)')
+    .replace("    if(!values.earliest||!values.latest||!Number.isFinite(start)||!Number.isFinite(end)||",
+      "    if(!values.earliest||!values.latest||!Number.isFinite(start)||!Number.isFinite(end))throw Error('Enter both departure times.');\n"+
+      "    if(end<=start)throw Error('Latest departure must be after earliest. If the trip crosses midnight, choose the next date.');\n"+
+      "    if(start<now-10*60000)throw Error('Earliest departure has passed. Choose a future time.');\n"+
+      "    if(")
+    .replace("byId('mobility'+mode+'Summary').textContent=state.confirmed[mode]?'Confirmed · Pinned location':'Not confirmed';",
+      "root.CampusPoolQAPune.describeRow(mode,state.confirmed[mode]);")
+    .replace(/mapNotice\(candidate\?'Pin preview selected[^\n]+\n\s*'Nothing selected[^\n]+/,
+      "mapNotice(candidate?'':'Move the pin to choose a location.');")
+    .replace("    const label=pointKind(mode);\n    byId('mobilityMapEditor')",
+      "    const label=pointKind(mode);\n    root.CampusPoolQAPune.describe(candidate);\n    byId('mobilityMapEditor')")
+    .replace("event.preventDefault();if(state.busy||!state.enabled||state.intent)return;",
+      "event.preventDefault();root.CampusPoolQAPune.formStatus('');if(state.busy||!state.enabled||state.intent)return;")
+    .replace("catch(err){message(err.message);return;}","catch(err){root.CampusPoolQAPune.formStatus(err.message);return;}")
+    .replace("message('Confirm pickup and drop-off before saving your request.');return;",
+      "root.CampusPoolQAPune.formStatus('Confirm pickup and drop-off before saving.');return;")
+    .replace("}else{message(failureMessage(res.status));if(res.status===409)await refresh();}",
+      "}else{root.CampusPoolQAPune.formStatus(failureMessage(res.status));if(res.status===409)await refresh();}")
+    .replace("if(isCurrentRequest(epoch))message('Request status is uncertain. Check your active request before trying again.');",
+      "if(isCurrentRequest(epoch))root.CampusPoolQAPune.formStatus('Could not confirm the save. Refresh the request before trying again.');");
 }
 module.exports={policy,permissions,assetFor,archiveRange,html,mapScript};
