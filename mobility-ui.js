@@ -116,7 +116,7 @@
   const document=root.document;
   const byId=id=>document.getElementById(id);
   const state={enabled:false,csrf:null,intent:null,busy:false,map:null,mark:null,models:null,
-    mode:null,pending:null,confirmed:{Pickup:null,Dropoff:null},minimized:false,expanded:false,requestSeq:0};
+    mode:null,pending:null,confirmed:{Pickup:null,Dropoff:null},minimized:false,expanded:false,requestSeq:0,sessionEpoch:0};
   function message(text){const node=byId('mobilityStatus');if(node)node.textContent=text;}
   function saveMessage(text){const node=byId('mobilitySaveStatus');if(node)node.textContent=text;}
   function editingButton(){return state.mode?byId('mobilityPick'+state.mode):null;}
@@ -129,6 +129,7 @@
     byId('mobilityMapProblem').hidden=true;
     byId('mobilityMapProblem').textContent='';
     byId('mobilityPlaceQuery').value='';
+    byId('mobilityPlaceResults').replaceChildren();
     renderEditor();
     if(restore)trigger?.focus({preventScroll:true});
   }
@@ -243,6 +244,13 @@
       renderIntent();
     }catch(_){if(seq===state.requestSeq)setEnabled(false);}
   }
+  function onSessionChanged(){
+    // Hide and discard the previous session's draft before we await fresh state.
+    state.sessionEpoch++;
+    setEnabled(false);
+    setBusy(false);
+    refresh();
+  }
   // Session refresh/logout invalidates all in-flight responses. Browser state
   // must never be rebuilt from a request started for an earlier session.
   function isCurrentRequest(epoch){return state.enabled && epoch===state.requestSeq;}
@@ -267,7 +275,7 @@
     let payload;
     try{payload=buildIntentPayload(values());}
     catch(err){saveMessage(err.message);return;}
-    const epoch=state.requestSeq;
+    const epoch=state.requestSeq, session=state.sessionEpoch;
     setBusy(true);
     try{
       const res=await post('/api/mobility/intents',payload);
@@ -276,11 +284,11 @@
         clearLocations();state.intent=res.data.intent;renderIntent();
       }else{saveMessage(failureMessage(res.status));if(res.status===409)await refresh();}
     }catch(_){if(isCurrentRequest(epoch))saveMessage('No confirmation came back. Refresh the request before trying again.');}
-    finally{setBusy(false);}
+    finally{if(session===state.sessionEpoch)setBusy(false);}
   }
   async function onCancel(){
     if(state.busy||!state.intent||!state.enabled)return;
-    const epoch=state.requestSeq;
+    const epoch=state.requestSeq, session=state.sessionEpoch;
     setBusy(true);
     try{
       const res=await post('/api/mobility/intents/cancel',{intentId:state.intent.intentId});
@@ -288,11 +296,11 @@
       if(res.ok){state.intent=null;clearLocations();renderIntent();}
       else message(failureMessage(res.status));
     }catch(_){if(isCurrentRequest(epoch))message('Cancellation status is uncertain. Refresh to verify before retrying.');}
-    finally{setBusy(false);}
+    finally{if(session===state.sessionEpoch)setBusy(false);}
   }
   async function onSearch(){
     if(state.busy||!state.intent||!state.enabled)return;
-    const epoch=state.requestSeq;
+    const epoch=state.requestSeq, session=state.sessionEpoch;
     setBusy(true);
     try{
       const res=await request('/api/mobility/matches?intentId='+encodeURIComponent(state.intent.intentId));
@@ -300,7 +308,7 @@
       if(res.ok&&res.data?.routeVerificationRequired===true)renderMatches(res.data.candidates);
       else message(failureMessage(res.status));
     }catch(_){if(isCurrentRequest(epoch))message('Matching search failed. Try again later.');}
-    finally{setBusy(false);}
+    finally{if(session===state.sessionEpoch)setBusy(false);}
   }
   function renderEditor(){
     const active=!!state.mode;
@@ -499,7 +507,7 @@
       if(!enabled)clearDriverRoute();
     });
     byId('offerRideForm')?.addEventListener('reset',()=>root.setTimeout(clearDriverRoute,0));
-    root.addEventListener('campuspool:session-changed',refresh);
+    root.addEventListener('campuspool:session-changed',onSessionChanged);
     refresh();
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);
