@@ -45,7 +45,22 @@ function archiveRange(header,size){
 }
 function html(source){
   if(!/<head[^>]*>/i.test(source))throw Error('Missing QA markup');
-  return source
+  const atlas=source.includes('class="hidden cp-ride-atlas"');
+  if(atlas){
+    const directions="if (!link.hidden) {\n        const url = new URL('https://www.google.com/maps/dir/');";
+    // The exact URL is only in the checked route action. Fail closed if markup moved.
+    const routeLayer=source.match(/L\.tileLayer\('https:\/\/\{s\}\.tile\.openstreetmap\.org[^\n]+\n\s*attribution:[^\n]+\n\s*\}\)/g);
+    if(routeLayer?.length!==1||!source.includes(directions))throw Error('Missing pinned QA ride-route integration');
+    source=source.replace(routeLayer[0],'window.CampusPoolQAPune.atlas()')
+      .replace(/      if \(!link\.hidden\) \{\n        const url = new URL\('https:\/\/www\.google\.com\/maps\/dir\/'\);[\s\S]*?\n      \} else \{\n        link\.removeAttribute\('href'\);\n      \}/,
+        "      link.hidden = true;\n      link.removeAttribute('href');")
+      .replace('These are the places on this card. Open directions for a map or ask the driver for the meeting spot.',
+        'These are the places on this card. Ask the driver to confirm the meeting spot.')
+      .replace('The map did not load. You can still open directions from the named stops.',
+        'The map did not load. Both stops are listed above.');
+    if(source.includes("new URL('https://www.google.com/maps/dir/')"))throw Error('External route link remains in QA');
+  }
+  const result=source
     .replace(/https:\/\/unpkg\.com\/leaflet@1\.9\.4\/dist\/leaflet\.(css|js)/g,(_,t)=>leaflet+'leaflet.'+t)
     .replace(/<script src="https:\/\/cdn\.tailwindcss\.com"><\/script>/g,'')
     .replace(/<iframe\b[^>]*\bid="campusGoogleMapsIframe"[^>]*><\/iframe>/i,
@@ -62,13 +77,33 @@ function html(source){
       '<p id="mobilityMapHelp" hidden>Arrow keys pan the map.</p>')
     .replace(/<div[^>]+aria-label="Move preview pin"[^>]*>[\s\S]*?<\/div>/,'')
     .replace('<p id="mobilityMapNotice"', '<div id="cpQaPinAddressBlock" class="rounded-xl border p-3" hidden><p class="text-sm">Nearby address</p><p id="cpQaPinAddress" class="font-bold" role="status" aria-live="polite"></p></div><p id="mobilityMapNotice"')
-    .replace(/(<button id="mobilityCreate"[^>]*>[^<]+<\/button>)/,
-      '<div class="flex items-center gap-2 flex-wrap"><button id="cpQaSuggestedWindow" type="button" class="cp-button cp-button-secondary">Use a 1-hour window</button>$1</div><p id="cpQaSaveStatus" class="text-sm font-semibold" role="status" aria-live="polite"></p>')
+    .replace(/(<button id="mobilityCreate"[^>]*>[^<]+<\/button>)/,(_match,button)=>atlas?button:
+      '<div class="flex items-center gap-2 flex-wrap"><button id="cpQaSuggestedWindow" type="button" class="cp-button cp-button-secondary">Use a 1-hour window</button>'+button+'</div><p id="cpQaSaveStatus" class="text-sm font-semibold" role="status" aria-live="polite"></p>')
     .replace(/<\/head>/i,pinStyles+'<script src="'+puneRenderer+'"></script><script src="/__qa/pune-address.js"></script><script src="/__qa/pune-map.js"></script></head>')
     .replaceAll('navigator.geolocation','window.__campusPoolQADevicePosition')
     .replace(/<head[^>]*>/i,x=>x+'<script src="/__qa/browser.js"></script>');
+  return result;
 }
 function mapScript(source){
+  if(source.includes("byId('mobilitySelectedPlace')")){
+    const layer=/root\.L\.tileLayer\('https:\/\/\{s\}\.tile\.openstreetmap\.org[^\n]+\n\s*attribution:[^\n]+\n\s*\}\)/g;
+    const afterPick='    setPending({lat:point.lat,lon:point.lng,label});';
+    const invalid='    if(!values.earliest||!values.latest||!Number.isFinite(start)||!Number.isFinite(end)||';
+    if(source.match(layer)?.length!==1||!source.includes(afterPick)||!source.includes(invalid))throw Error('Missing pinned QA atlas picker integration');
+    return source.replace(layer,'root.CampusPoolQAPune.atlas()')
+      .replace(invalid,
+        "    if(!values.earliest||!values.latest||!Number.isFinite(start)||!Number.isFinite(end))throw Error('Enter both departure times.');\n"+
+        "    if(end<=start)throw Error('Latest departure must be after earliest. If the trip crosses midnight, choose the next date.');\n"+
+        "    if(start<now-10*60000)throw Error('Earliest departure has passed. Choose a future time.');\n"+
+        "    if(")
+      .replace(afterPick,afterPick+`
+    if(!label.startsWith('No mapped address'))return;
+    const selected=state.pending;
+    root.CampusPoolQAPuneAddress.lookup(selected.lat,selected.lon,'').then(nearby=>{
+      if(!nearby)return;
+      if(state.pending===selected)setPending({...selected,label:'Near '+nearby});
+    }).catch(()=>{});`);
+  }
   // Apply only to the exact picker layer; don't change confirm, save, or error handling.
   const layer=/root\.L\.tileLayer\('https:\/\/tile\.openstreetmap\.org\/\{z\}\/\{x\}\/\{y\}\.png',\s*\{[\s\S]*?\}\)/;
   if(!layer.test(source))throw Error('Missing pinned map layer in QA picker');

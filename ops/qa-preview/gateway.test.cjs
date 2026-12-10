@@ -61,14 +61,17 @@ test('QA markup uses local Leaflet and Pune maps without remote resources or geo
   assert.match(html,/href="\/__qa\/assets\/leaflet\/leaflet\.css"/);
   assert.match(html,/src="\/__qa\/assets\/pune\/protomaps-leaflet\.js"/);
   assert.match(html,/CampusPoolQAPune\.overview\(campusLeafletMapInstance\)/);
-  assert.match(html,/id="cpQaPinAddress"/);
-  assert.match(html,/id="cpQaSaveStatus"/);
+  assert.match(html,/id="mobilitySelectedPlace"/);
+  assert.match(html,/id="mobilitySaveStatus"/);
+  assert.match(html,/CampusPoolQAPune\.atlas\(\)/);
+  assert.equal((html.match(/Use a 1-hour window/g)||[]).length,1);
   assert.doesNotMatch(html,/data-mobility-direction=/);
-  assert.doesNotMatch(html,/cdn\.tailwindcss\.com|unpkg\.com|maps\.google\.com\/maps\?q=|api\.qrserver\.com|cartocdn\.com|navigator\.geolocation/);
+  assert.doesNotMatch(html,/cdn\.tailwindcss\.com|unpkg\.com|maps\.google\.com\/maps\?q=|api\.qrserver\.com|cartocdn\.com|navigator\.geolocation|tile\.openstreetmap\.org|www\.google\.com\/maps\/dir\//);
   assert.match(boundary.permissions,/geolocation=\(\)/);
   assert.match(boundary.policy,/connect-src 'self'/);
   const picker=boundary.mapScript(fs.readFileSync(path.join(__dirname,'../../mobility-ui.js'),'utf8'));
-  assert.match(picker,/CampusPoolQAPune\.picker\(map\)/);
+  assert.match(picker,/CampusPoolQAPune\.atlas\(\)/);
+  assert.match(picker,/state\.pending===selected/);
   assert.doesNotMatch(picker,/openstreetmap\.org|synthetic grid|Pin preview selected/);
 });
 

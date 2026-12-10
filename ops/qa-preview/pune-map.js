@@ -12,11 +12,11 @@
     ['Pimpri',18.6279,73.8009], ['Loni Kalbhor',18.4819,74.0258],
     ['MIT ADT campus area',18.4905,74.0255],
   ];
-  function layer(){
+  function layer(maxZoom=18){
     if(!window.protomapsL?.leafletLayer)throw Error('Pune map renderer unavailable');
     return window.protomapsL.leafletLayer({
       url:'/__qa/pune.pmtiles',flavor:'light',lang:'en',
-      maxDataZoom:15,minZoom:8,maxZoom:18,noWrap:true,attribution:ATTR,
+      maxDataZoom:15,minZoom:8,maxZoom,noWrap:true,attribution:ATTR,
     });
   }
   function contain(map){
@@ -116,6 +116,7 @@
   }
   window.CampusPoolQAPune={
     describe,describeRow,formStatus,
+    atlas:()=>layer(19),
     picker:(map)=>{contain(map);const tiles=layer();labelPicker(map,tiles);return tiles;},
     overview:(map)=>{contain(map);map.attributionControl?.setPrefix('Leaflet');return layer();},
   };

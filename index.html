@@ -402,85 +402,69 @@
           <button type="button" class="feed-refresh-button" data-refresh-rides onclick="syncLiveRides()" aria-label="Refresh available rides" title="Refresh available rides"><svg class="cp-icon" aria-hidden="true"><use href="#cp-refresh"></use></svg></button>
         </div>
       </div>
-      <!-- Server-flagged private PostGIS matching: intentionally hidden until authenticated 200 response. -->
-      <section id="mobilityIntentPanel" hidden class="hidden rounded-2xl border border-slate-700 bg-slate-900 p-4 sm:p-5 space-y-3" aria-labelledby="mobilityTitle">
-        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-          <div>
-            <h3 id="mobilityTitle" class="text-white font-bold text-base">Find matching rides</h3>
-            <p class="text-xs text-slate-300 mt-1">Set a private travel request. Nearby results are approximate candidates, not verified road routes or reserved seats.</p>
-          </div>
-          <button id="mobilityRefresh" type="button" class="rounded-lg border border-slate-600 text-slate-200 font-semibold px-3 py-2 text-xs hover:bg-slate-800">Refresh request</button>
-        </div>
-        <p id="mobilityStatus" role="status" aria-live="polite" class="text-xs text-amber-200"></p>
-        <form id="mobilityIntentForm" class="space-y-3">
-          <p class="text-xs text-slate-400">Confirm a pickup and drop-off separately. CampusPool receives the confirmed points only when you save this request.</p>
-          <div class="mobility-point-grid">
-            <div class="mobility-point-row">
-              <span class="mobility-point-badge" aria-hidden="true">A</span>
-              <div><strong>Pickup</strong><p id="mobilityPickupSummary">Not confirmed</p></div>
-              <button id="mobilityPickPickup" type="button" class="cp-button cp-button-secondary" aria-controls="mobilityMapEditor" aria-expanded="false">Choose pickup</button>
-            </div>
-            <div class="mobility-point-row">
-              <span class="mobility-point-badge" aria-hidden="true">B</span>
-              <div><strong>Drop-off</strong><p id="mobilityDropoffSummary">Not confirmed</p></div>
-              <button id="mobilityPickDropoff" type="button" class="cp-button cp-button-secondary" aria-controls="mobilityMapEditor" aria-expanded="false">Choose drop-off</button>
-            </div>
-          </div>
-          <section id="mobilityMapEditor" class="mobility-map-editor" aria-labelledby="mobilityMapTitle" hidden>
-            <div id="mobilityMapViewport" style="position:relative;min-width:0" hidden>
-              <div id="mobilityMap" role="region" tabindex="0" aria-label="Rider pin map" aria-describedby="mobilityMapHelp"></div>
-              <span id="mobilityCenterPin" class="mobility-map-pin" style="position:absolute;left:50%;top:50%;z-index:1;transform:translate(-50%,-50%);pointer-events:none;border:3px solid #fff" aria-hidden="true" hidden></span>
-            </div>
-            <div class="mobility-map-actions">
-              <h4 id="mobilityMapTitle" tabindex="-1"></h4>
-              <p id="mobilityMapNotice" role="status" aria-live="polite" aria-atomic="true"></p>
-              <div id="mobilityPositionTools" hidden>
-                <p id="mobilityMapHelp">Drag the map beneath the centre pin, tap a spot, or use the direction buttons to preview a point. You can also focus the map and use the arrow keys. Confirm to keep the point. Zooming and resizing do not select a point.</p>
-                <div class="mobility-nudge" aria-label="Move preview pin" role="group">
-                  <button type="button" class="cp-button cp-button-secondary" aria-disabled="true" data-mobility-direction="up" aria-label="Move pin north">↑</button>
-                  <button type="button" class="cp-button cp-button-secondary" aria-disabled="true" data-mobility-direction="left" aria-label="Move pin west">←</button>
-                  <button type="button" class="cp-button cp-button-secondary" aria-disabled="true" data-mobility-direction="right" aria-label="Move pin east">→</button>
-                  <button type="button" class="cp-button cp-button-secondary" aria-disabled="true" data-mobility-direction="down" aria-label="Move pin south">↓</button>
+      <!-- Keep private matching hidden until its authenticated endpoint is enabled. -->
+      <section id="mobilityIntentPanel" hidden class="hidden cp-ride-atlas" aria-labelledby="mobilityTitle">
+        <header class="cp-atlas-heading">
+          <div><span class="cp-ride-kicker">PICKUP · PLAN A RIDE</span><h3 id="mobilityTitle">Set your pickup and drop-off</h3><p>Choose familiar landmarks for a private travel request.</p></div>
+          <button id="mobilityRefresh" type="button" class="cp-ride-quiet">Refresh request</button>
+        </header>
+        <p id="mobilityStatus" role="status" aria-live="polite" class="cp-atlas-status"></p>
+        <form id="mobilityIntentForm">
+          <div class="cp-atlas-grid">
+            <section class="cp-atlas-controls" aria-label="Choose your ride locations">
+              <div class="cp-endpoints">
+                <div><span class="cp-ride-kicker">PICKUP</span><strong id="mobilityPickupSummary">Not selected</strong><button id="mobilityPickPickup" type="button" aria-controls="mobilityMapArea" aria-expanded="false">Choose pickup</button></div>
+                <div><span class="cp-ride-kicker">DROP-OFF</span><strong id="mobilityDropoffSummary">Not selected</strong><button id="mobilityPickDropoff" type="button" aria-controls="mobilityMapArea" aria-expanded="false">Choose drop-off</button></div>
+              </div>
+              <div id="mobilityPlaceEditor" hidden>
+                <label for="mobilityPlaceQuery" class="cp-ride-label">Search landmark or address</label>
+                <div class="cp-place-search"><svg class="cp-icon" aria-hidden="true"><use href="#cp-search"></use></svg><input id="mobilityPlaceQuery" type="search" maxlength="80" autocomplete="off" placeholder="Try ‘Loni’ or ‘Peace Dome’" aria-controls="mobilityPlaceResults"></div>
+                <p class="cp-muted-note">Suggestions cover mapped Pune landmarks. For other addresses, select the point on the map.</p>
+                <div id="mobilityPlaceResults" class="cp-place-results" aria-label="Place suggestions"></div>
+                <div class="cp-active-place">
+                  <span class="cp-address-pin"><svg class="cp-icon" aria-hidden="true"><use href="#cp-pin"></use></svg></span>
+                  <span><span class="cp-ride-kicker">SELECTED ADDRESS</span><strong id="mobilitySelectedPlace" role="status">No place selected</strong></span>
+                </div>
+                <div class="cp-picker-actions">
+                  <button id="mobilityConfirmPlace" type="button" class="cp-ride-primary" disabled>Confirm location</button>
+                  <button id="mobilityCancelPlace" type="button" class="cp-ride-quiet">Cancel</button>
                 </div>
               </div>
-              <button id="mobilityRetryMap" type="button" class="cp-button cp-button-secondary" hidden>Retry map</button>
-              <div id="mobilityManualPickup" hidden>
-                <p>Check the coordinates before confirming your pickup.</p>
-                <div class="mobility-manual-fields">
-                  <label>Pickup latitude
-                    <input id="mobilityPickupLat" type="number" min="6" max="37" step="any" autocomplete="off" disabled>
-                  </label>
-                  <label>Pickup longitude
-                    <input id="mobilityPickupLon" type="number" min="68" max="98" step="any" autocomplete="off" disabled>
-                  </label>
-                </div>
+            </section>
+            <section id="mobilityMapArea" class="cp-atlas-maparea" aria-label="Pune map">
+              <div id="mobilityMapIntro" class="cp-atlas-intro"><svg class="cp-icon" aria-hidden="true"><use href="#cp-map"></use></svg><p>Pune, Maharashtra</p><span>Choose pickup or drop-off to open the map.</span></div>
+              <div id="mobilityMapTools" class="cp-atlas-tools" hidden>
+                <button id="mobilityMapCentre" type="button" class="cp-ride-quiet" aria-label="Use map centre">Map centre</button>
+                <button id="mobilityMapExpand" type="button" class="cp-ride-quiet" aria-pressed="false">Expand map</button>
+                <button id="mobilityMapToggle" type="button" class="cp-ride-quiet" aria-controls="mobilityMap" aria-expanded="true">Minimize map</button>
               </div>
-              <div class="mobility-confirm-actions">
-                <button id="mobilityDiscardPoint" type="button" class="cp-button cp-button-secondary">Cancel edit</button>
-                <button id="mobilityConfirmPoint" type="button" class="cp-button cp-button-primary" disabled>Confirm point</button>
-              </div>
-            </div>
-          </section>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label class="text-xs text-slate-300">Earliest departure
-              <input id="mobilityEarliest" type="datetime-local" required class="mt-1 block w-full rounded-lg bg-slate-950 text-white border border-slate-600 p-2" />
-            </label>
-            <label class="text-xs text-slate-300">Latest departure (within 3 hours)
-              <input id="mobilityLatest" type="datetime-local" required class="mt-1 block w-full rounded-lg bg-slate-950 text-white border border-slate-600 p-2" />
-            </label>
+              <div id="mobilityMap" hidden class="ride-picker-map" aria-label="Pune map" aria-description="Scroll over the map or pinch to zoom. With keyboard focus, use plus or minus. Use map centre to select after panning."></div>
+              <p id="mobilityMapProblem" class="cp-atlas-status" role="status" hidden></p>
+            </section>
           </div>
-          <button id="mobilityCreate" type="submit" disabled class="rounded-xl bg-brand-600 hover:bg-brand-500 font-semibold text-white text-sm px-5 py-2.5">Save private travel request</button>
+          <input id="mobilityPickupLat" type="hidden">
+          <input id="mobilityPickupLon" type="hidden">
+          <input id="mobilityDropoffLat" type="hidden">
+          <input id="mobilityDropoffLon" type="hidden">
+          <div class="cp-atlas-departure">
+            <div><label for="mobilityEarliest" class="cp-ride-label">Earliest departure (IST)</label><input id="mobilityEarliest" type="datetime-local" required></div>
+            <div><label for="mobilityLatest" class="cp-ride-label">Latest departure (IST)</label><input id="mobilityLatest" type="datetime-local" required></div>
+            <button id="mobilityOneHour" type="button" class="cp-ride-quiet">Use a 1-hour window</button>
+          </div>
+          <div class="cp-atlas-save">
+            <button id="mobilityCreate" type="submit" class="cp-ride-primary">Save private travel request</button>
+            <p id="mobilitySaveStatus" class="cp-atlas-status" role="status"></p>
+          </div>
         </form>
-        <div id="mobilityActive" hidden class="space-y-3">
-          <p class="text-sm text-white font-semibold">Your active travel request</p>
-          <p id="mobilityWindow" class="text-xs text-slate-300"></p>
-          <div class="flex flex-wrap gap-2">
-            <button id="mobilitySearch" type="button" class="rounded-lg bg-brand-600 text-white text-xs font-semibold px-4 py-2">Find candidate rides</button>
-            <button id="mobilityCancel" type="button" class="rounded-lg border border-rose-700 text-rose-200 text-xs font-semibold px-4 py-2">Cancel request</button>
+        <div id="mobilityActive" hidden class="cp-atlas-active">
+          <strong>Your active travel request</strong><p id="mobilityWindow"></p>
+          <div class="cp-picker-actions">
+            <button id="mobilitySearch" type="button" class="cp-ride-primary">Find candidate rides</button>
+            <button id="mobilityCancel" type="button" class="cp-ride-quiet">Cancel request</button>
           </div>
         </div>
-        <div id="mobilityMatches" class="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-live="polite"></div>
-        <p class="text-xs text-slate-400">Coordinates are not saved in this browser's storage. Only your server-side intent is persisted. Always confirm the real route and pickup location before booking.</p>
+        <div id="mobilityMatches" aria-live="polite"></div>
+        <p class="cp-muted-note cp-atlas-privacy">Exact points are shared with CampusPool when you save. A saved request is not a booking.</p>
       </section>
       <div class="ride-workspace">
       <!-- Search & Filters Strip -->
@@ -529,39 +513,27 @@
     </section>
 
     <!-- VIEW 2: Offer a Ride Form -->
-    <section id="viewOfferRide" role="tabpanel" aria-labelledby="tabOfferRide" tabindex="0" hidden class="hidden max-w-2xl mx-auto">
+    <section id="viewOfferRide" role="tabpanel" aria-labelledby="tabOfferRide" tabindex="0" hidden class="hidden cp-ride-offer">
       <div class="bg-slate-900 border border-slate-800 p-6 sm:p-8 rounded-3xl shadow-xl space-y-6">
         <div class="border-b border-slate-800 pb-4">
-          <h2 class="text-xl font-bold text-white mt-1">Offer an Empty Bike or Car Seat</h2>
-          <p class="text-xs text-slate-400">Recover up to 90% of your petrol expenses by taking a verified MIT peer heading your way.</p>
+          <span class="cp-ride-kicker">OFFER A SEAT</span><h2>Share your ride home</h2>
+          <p>Offer a seat to verified students along your route.</p>
         </div>
 
         <form id="offerRideForm" class="space-y-4">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label for="offerPickupGate" class="block text-xs font-bold uppercase text-slate-400 mb-1">Campus Pickup Gate</label>
-              <select id="offerPickupGate" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-none">
-                <option value="MIT ADT Main Gate 1 (NH 65)">MIT ADT Main Gate 1 (NH 65 Highway)</option>
-                <option value="World Peace Dome Square (Gate 2)">World Peace Dome Square (Gate 2)</option>
-                <option value="Sangamwadi Hostel Quad (Gate 3)">Sangamwadi Hostel Quad (Gate 3)</option>
-                <option value="VishwaRaj Hospital Gate (Gate 4)">VishwaRaj Hospital Gate (Gate 4)</option>
-              </select>
-            </div>
-
-            <div>
-              <label for="offerDestination" class="block text-xs font-bold uppercase text-slate-400 mb-1">Destination in Pune</label>
-              <select id="offerDestination" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-none">
-                <option value="Pune Railway Station">Pune Railway Station (PF 1 / PF 6)</option>
-                <option value="Hadapsar Gadital Bus Stop">Hadapsar Gadital Bus Stop</option>
-                <option value="Swargate Bus Stand">Swargate Bus Stand</option>
-                <option value="Viman Nagar / Phoenix Mall">Viman Nagar / Phoenix Mall</option>
-                <option value="Magarpatta City (South Gate)">Magarpatta City (South Gate)</option>
-                <option value="Kalyani Nagar">Kalyani Nagar</option>
-                <option value="Pune Airport (Lohegaon)">Pune Airport (Lohegaon)</option>
-              </select>
-            </div>
+          <div class="cp-offer-step"><span>01</span><div><h3>Your route</h3><p>These names appear on your ride card. Use public meeting places, not home addresses.</p></div></div>
+          <div class="cp-offer-endpoints">
+            <label>Pickup<input id="offerPickupGate" list="offerPlaceOptions" required maxlength="120" autocomplete="off" placeholder="e.g. World Peace Dome"></label>
+            <label>Destination<input id="offerDestination" list="offerPlaceOptions" required maxlength="120" autocomplete="off" placeholder="e.g. Pune Railway Station"></label>
+            <datalist id="offerPlaceOptions"></datalist>
           </div>
-
+          <section id="offerMobilityGeoSection" hidden class="hidden cp-offer-matching">
+            <label class="cp-offer-switch"><span><strong>Show to nearby matches</strong><small>Optional. Both places must be in the mapped list.</small></span><input id="offerMobilityOptIn" type="checkbox" role="switch"></label>
+            <p id="offerMobilityFields" hidden class="cp-muted-note">CampusPool uses the selected landmarks and departure time to find nearby candidates, without showing exact coordinates on ride cards. Never enter a private address as a public meeting place.</p>
+          </section>
+          <div class="cp-offer-step"><span>02</span><div><h3>Departure</h3><p>Date and time in Pune (IST).</p></div></div>
+          <div class="cp-offer-endpoints"><label>Departure<input type="datetime-local" id="offerDepartureTime" required></label></div>
+          <div class="cp-offer-step"><span>03</span><div><h3>Seat and fare</h3><p>Seat limits depend on your vehicle.</p></div></div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label for="offerVehicleType" class="block text-xs font-bold uppercase text-slate-400 mb-1">Vehicle Type</label>
@@ -578,43 +550,11 @@
 
             <div>
               <label for="offerSeats" class="block text-xs font-bold uppercase text-slate-400 mb-1">Available Seats</label>
-              <input type="number" id="offerSeats" value="1" min="1" max="1" required="" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-none">
+              <p id="offerSeatsHint" class="offer-seats-hint" aria-live="polite">Bikes have one pillion seat.</p>
+              <input type="number" id="offerSeats" value="1" min="1" max="1" aria-describedby="offerSeatsHint" required="" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-none">
+              <div id="offerSeatTicket" class="cp-seat-ticket" hidden><span><svg class="cp-icon" aria-hidden="true"><use href="#cp-alert"></use></svg></span><div><strong>One pillion only</strong><p>The rider’s seat isn’t counted.</p></div><button type="button" id="offerUseOneSeat" class="offer-inline-action">Use 1 seat</button></div>
             </div>
           </div>
-
-          <div>
-            <label for="offerDepartureTime" class="block text-xs font-bold uppercase text-slate-400 mb-1">Departure Time</label>
-            <input type="text" id="offerDepartureTime" placeholder="e.g. Today at 5:30 PM" required="" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-none">
-          </div>
-
-          <!-- Optional geocoding: visible only after the private mobility API is confirmed enabled. -->
-          <section id="offerMobilityGeoSection" hidden class="hidden rounded-2xl border border-slate-700 bg-slate-950/70 p-3.5 space-y-3">
-            <label class="flex gap-2 items-start text-xs text-slate-200 font-semibold">
-              <input id="offerMobilityOptIn" type="checkbox" class="mt-0.5 accent-amber-400">
-              Include my route in private nearby-match suggestions (optional)
-            </label>
-            <p class="text-xs text-slate-400">Geocoded pickup and destination are held privately on the backend. Students see only rounded distances. Without opting in, your ride posts normally but won't appear in nearby matching.</p>
-            <div id="offerMobilityFields" hidden class="space-y-3">
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <label class="text-xs text-slate-300">Pickup latitude
-                  <input id="offerMobilityPickupLat" type="number" min="6" max="37" step="any" autocomplete="off" placeholder="18.5103" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 text-white p-2">
-                </label>
-                <label class="text-xs text-slate-300">Pickup longitude
-                  <input id="offerMobilityPickupLon" type="number" min="68" max="98" step="any" autocomplete="off" placeholder="73.9232" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 text-white p-2">
-                </label>
-                <label class="text-xs text-slate-300">Destination latitude
-                  <input id="offerMobilityDropoffLat" type="number" min="6" max="37" step="any" autocomplete="off" placeholder="18.4652" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 text-white p-2">
-                </label>
-                <label class="text-xs text-slate-300">Destination longitude
-                  <input id="offerMobilityDropoffLon" type="number" min="68" max="98" step="any" autocomplete="off" placeholder="74.0181" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 text-white p-2">
-                </label>
-              </div>
-              <label class="text-xs text-slate-300 block">Exact departure date and time (required only for matching)
-                <input id="offerMobilityDepartureAt" type="datetime-local" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-900 text-white p-2">
-              </label>
-              <p class="text-xs text-amber-200">Enter coordinates that correspond to your selected pickup gate and destination. They are not shared in candidate cards. Verify actual route safety with passengers.</p>
-            </div>
-          </section>
 
           <!-- Uber Reference Market Price (Idea for Driver) -->
           <div class="fare-benchmark bg-slate-950/90 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
@@ -623,20 +563,20 @@
                 <span class="text-xl"><svg class="cp-icon" aria-hidden="true"><use href="#cp-car"></use></svg></span>
                 <div>
                   <div class="flex items-center gap-1.5">
-                    <span class="text-xs font-bold text-white">Uber Market Benchmark</span>
+                    <span class="text-xs font-bold text-white">Estimated comparison fare</span>
                     <span class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded font-mono">Reference</span>
                   </div>
                   <p class="text-[11px] text-slate-400">
-                    Typical commercial Uber rate to <span id="uberDestDisplay" class="text-brand-300 font-semibold">Pune Railway Station</span>
+                    Planning estimate for <span id="uberDestDisplay" class="text-brand-300 font-semibold">Pune Railway Station</span>
                   </p>
                 </div>
               </div>
               <div class="text-right">
                 <div class="flex items-center gap-1 justify-end">
                   <span class="text-xs text-slate-400 font-bold">₹</span>
-                  <input type="number" id="offerUberBenchmark" aria-label="Estimated commercial fare in rupees" value="320" min="30" step="10" required="" class="w-20 bg-slate-900 border border-slate-700 text-white font-extrabold text-sm rounded-lg px-2 py-1 text-right focus:ring-2 focus:ring-brand-500 focus:outline-none" title="Estimated Uber fare for this route. Editable for surge.">
+                  <input type="number" id="offerUberBenchmark" aria-label="Estimated comparison fare in rupees" value="320" step="any" class="w-20 bg-slate-900 border border-slate-700 text-white font-extrabold text-sm rounded-lg px-2 py-1 text-right focus:ring-2 focus:ring-brand-500 focus:outline-none" title="Editable comparison estimate, not a live quote.">
                 </div>
-                <span class="text-[9px] text-slate-500">Auto-estimated</span>
+                <span class="text-[9px] text-slate-500">Not a live quote</span>
               </div>
             </div>
 
@@ -669,8 +609,8 @@
               </div>
             </div>
 
-            <div class="relative">
-              <span class="absolute left-3.5 top-2.5 text-emerald-400 font-extrabold text-lg">₹</span>
+            <div class="relative offer-fare-field">
+              <span aria-hidden="true" class="absolute left-3.5 top-2.5 text-emerald-400 font-extrabold text-lg">₹</span>
               <input type="number" id="offerStudentFare" value="104" min="20" step="1" required="" class="w-full bg-slate-950 border border-emerald-500/50 text-white text-lg font-black rounded-xl pl-9 pr-4 py-2.5 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/30 focus:outline-none" placeholder="Enter seat fare">
             </div>
 
@@ -690,10 +630,8 @@
               </div>
             </div>
 
-            <div id="priceAdvisoryText" class="text-[11px] text-slate-400 flex items-center gap-1.5">
-              <span><svg class="cp-icon" aria-hidden="true"><use href="#cp-info"></use></svg></span>
-              <span>Great price! Students are eager to join rides priced 20% to 50% below commercial Uber rates.</span>
-            </div>
+            <div id="priceAdvisoryText" aria-live="polite" class="text-[11px] text-slate-400"></div>
+            <button type="button" id="offerUseEstimate" class="offer-inline-action" hidden></button>
           </div>
 
           <div>
@@ -701,6 +639,7 @@
             <input type="text" id="offerNote" placeholder="e.g. ISI certified helmet provided for pillion. Leaving sharp from Gate 1." class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-xs font-medium focus:ring-2 focus:ring-brand-500 focus:outline-none">
           </div>
 
+          <p id="offerRideStatus" class="cp-atlas-status" role="status"></p>
           <button type="submit" class="w-full bg-brand-600 hover:bg-brand-500 text-white font-bold py-3 rounded-xl text-xs sm:text-sm transition shadow-lg shadow-brand-600/30 flex items-center justify-center gap-2 cursor-pointer">
             <svg class="cp-icon" aria-hidden="true"><use href="#cp-plus"></use></svg> Post Verified Ride Offer
           </button>
@@ -1221,6 +1160,23 @@
     </div>
   </div>
 
+  <!-- Route uses the named endpoints from the currently selected ride card. -->
+  <div id="rideRouteModal" hidden style="display: none;" role="dialog" aria-modal="true" aria-labelledby="rideRouteTitle" class="modal-overlay hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div class="modal-panel ride-route-panel">
+      <h2 id="rideRouteTitle">Ride route</h2>
+      <dl class="ride-route-stops">
+        <div><dt>Pickup</dt><dd id="rideRoutePickup"></dd></div>
+        <div><dt>Drop-off</dt><dd id="rideRouteDropoff"></dd></div>
+      </dl>
+      <div id="rideRouteMap" class="cp-route-map" hidden aria-label="Map of this ride’s named landmarks"></div>
+      <p id="rideRouteExplanation">Directions use the two places shown on the ride card. Confirm the exact meeting spot with the driver.</p>
+      <div class="ride-route-dialog-actions">
+        <button id="rideRouteBack" type="button" data-dialog-initial-focus>Back to ride</button>
+        <a id="rideRouteDirections" target="_blank" rel="noopener noreferrer">Open directions</a>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: Reserve / Confirm Seat -->
   <div id="bookingModal" hidden style="display: none;" role="dialog" aria-modal="true" aria-labelledby="bookingModalTitle" class="modal-overlay hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
     <div class="modal-panel bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl fade-in space-y-4">
@@ -1568,6 +1524,9 @@
     };
 
     let appState = JSON.parse(JSON.stringify(initialRealState));
+    let rideRouteOpenId = null;
+    let rideRouteMap = null;
+    let rideRouteMapKey = null;
 
     // Only UI filters persist. Student identity comes from the server cookie session.
     let csrfToken = null;
@@ -2041,6 +2000,78 @@
         </div>`;
     }
 
+    function namedRideEndpoint(value) {
+      return window.CampusPoolNamedPlaces?.isPublicName(value) ? value.trim() : '';
+    }
+
+    function resetRideRouteMap() {
+      rideRouteMap?.stop();
+      rideRouteMap?.remove();
+      rideRouteMap = null;
+      rideRouteMapKey = null;
+      document.getElementById('rideRouteMap').hidden = true;
+    }
+
+    function renderRideRoute(ride) {
+      const pickup = namedRideEndpoint(ride?.pickup);
+      const dropoff = namedRideEndpoint(ride?.destination);
+      document.getElementById('rideRoutePickup').textContent = pickup || 'Pickup unavailable';
+      document.getElementById('rideRouteDropoff').textContent = dropoff || 'Drop-off unavailable';
+      const copy = document.getElementById('rideRouteExplanation');
+      const link = document.getElementById('rideRouteDirections');
+      link.hidden = !pickup || !dropoff;
+      const from = pickup && window.CampusPoolNamedPlaces.find(pickup);
+      const to = dropoff && window.CampusPoolNamedPlaces.find(dropoff);
+      copy.textContent = !link.hidden
+        ? (from && to && window.L ? 'Mapped landmarks, not a verified driving route. Confirm the meeting spot with the driver.'
+          : 'These are the places on this card. Open directions for a map or ask the driver for the meeting spot.')
+        : 'Directions are unavailable until both places are named on this card.';
+      if (!link.hidden) {
+        const url = new URL('https://www.google.com/maps/dir/');
+        url.search = new URLSearchParams({ api: '1', origin: pickup, destination: dropoff, travelmode: 'driving' });
+        link.href = url.href;
+      } else {
+        link.removeAttribute('href');
+      }
+      const routeId = rideRouteOpenId;
+      const nextKey = from && to ? pickup+'\n'+dropoff : null;
+      if (!nextKey || !window.L) resetRideRouteMap();
+      else if (nextKey !== rideRouteMapKey) {
+        resetRideRouteMap();
+        rideRouteMapKey = nextKey;
+        requestAnimationFrame(() => {
+          if(rideRouteOpenId!==routeId||rideRouteMapKey!==nextKey)return;
+          const host=document.getElementById('rideRouteMap');
+          host.hidden=false;
+          const points=[[from.lat,from.lon],[to.lat,to.lon]];
+          rideRouteMap=L.map(host,{zoomControl:false,scrollWheelZoom:false,touchZoom:true,
+            zoomAnimation:false,fadeAnimation:false,minZoom:10,maxZoom:19}).fitBounds(points,{padding:[24,24],maxZoom:17,animate:false});
+          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+            attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>',maxZoom:19
+          }).on('tileerror',()=>{
+            if(rideRouteMapKey===nextKey)copy.textContent='The map did not load. You can still open directions from the named stops.';
+          }).addTo(rideRouteMap);
+          [pickup,dropoff].forEach((label,i)=>{
+            const title=document.createElement('span'); title.textContent=label;
+            L.circleMarker(points[i],{radius:8,color:'#16392c',fillColor:i?'#f4a83a':'#dfff43',fillOpacity:1})
+              .bindTooltip(title).addTo(rideRouteMap);
+          });
+        });
+      }
+    }
+
+    function closeRideRoute() {
+      if (rideRouteOpenId === null) return;
+      const rideId = rideRouteOpenId;
+      rideRouteOpenId = null;
+      resetRideRouteMap();
+      hideModal('rideRouteModal', { restoreFocus: false });
+      window.requestAnimationFrame(() => {
+        const action = Array.from(document.querySelectorAll('.view-ride-route')).find(button => button.dataset.rideId === rideId);
+        (action || document.getElementById('tabFindRides'))?.focus({ preventScroll: !!action });
+      });
+    }
+
     function renderRidesGrid() {
       const container = document.getElementById('ridesGridContainer');
       const countDisplay = document.getElementById('countAvailableRides');
@@ -2058,6 +2089,11 @@
 
       updateRideFilterControls();
       updateRideFeedStatus();
+      if (rideRouteOpenId !== null) {
+        const activeRide = filtered.find(ride => String(ride.id) === rideRouteOpenId);
+        if (activeRide) renderRideRoute(activeRide);
+        else closeRideRoute();
+      }
       if (filtered.length === 0) {
         container.innerHTML = rideFeedStateMarkup();
         updateRideFeedStatus();
@@ -2130,14 +2166,9 @@
                   title="Inquire with student driver">
                   <span><svg class="cp-icon" aria-hidden="true"><use href="#cp-chat"></use></svg></span> Ask Rider
                 </button>
-                <a 
-                  href="https://www.google.com/maps/dir/?api=1&origin=MIT+ADT+University,+Loni+Kalbhor,+Pune&destination=${encodeURIComponent(ride.destination + ' Pune')}&travelmode=driving" 
-                  target="_blank" 
-                  rel="noopener noreferrer" 
-                  class="px-2.5 py-2 rounded-xl text-xs font-bold border border-slate-700 text-slate-300 hover:bg-slate-800 transition cursor-pointer"
-                  title="Open GPS route in Google Maps">
-                  <svg class="cp-icon" aria-hidden="true"><use href="#cp-map"></use></svg>
-                </a>
+                <button type="button" class="view-ride-route" data-ride-id="${sanitize(String(ride.id))}" aria-haspopup="dialog">
+                  <svg class="cp-icon" aria-hidden="true"><use href="#cp-map"></use></svg> View route
+                </button>
                 <button 
                   class="book-seat-btn px-3.5 py-2 rounded-xl text-xs font-bold transition shadow-md cursor-pointer ${hasSeats ? 'bg-brand-600 hover:bg-brand-500 text-white' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}"
                   data-ride-id="${ride.id}"
@@ -2154,6 +2185,17 @@
         btn.addEventListener('click', (e) => {
           const rideId = e.currentTarget.getAttribute('data-ride-id');
           handleAskRiderClick(rideId);
+        });
+      });
+
+      container.querySelectorAll('.view-ride-route').forEach(button => {
+        button.addEventListener('click', () => {
+          if (!appState.currentUser?.isVerified) return;
+          const ride = appState.rides.find(candidate => String(candidate.id) === button.dataset.rideId);
+          if (!ride) return;
+          rideRouteOpenId = button.dataset.rideId;
+          renderRideRoute(ride);
+          openModalById('rideRouteModal', button);
         });
       });
 
@@ -2600,7 +2642,13 @@
       return showModal(modalId, null, triggerEl);
     }
 
+    document.getElementById('rideRouteBack')?.addEventListener('click', closeRideRoute);
+
     function closeModalById(modalId) {
+      if (modalId === 'rideRouteModal') {
+        closeRideRoute();
+        return;
+      }
       if (modalId === 'gpsTrackingModal') {
         closeGpsTrackingModal();
         return;
@@ -3698,26 +3746,51 @@
       updateOfferPricePreview();
     }
 
-    // BUG-07 Fix: Sync seats input max & value when vehicle type is Bike
-    document.getElementById('offerVehicleType')?.addEventListener('change', (e) => {
-      const seatsInput = document.getElementById('offerSeats');
-      if (seatsInput) {
-        if (e.target.value === 'Bike') {
-          seatsInput.value = '1';
-          seatsInput.max = '1';
-        } else {
-          seatsInput.max = '4';
-          if (seatsInput.value === '1') seatsInput.value = '3';
-        }
-      }
+    const vehicleTypeInput = document.getElementById('offerVehicleType');
+    const offerSeatsInput = document.getElementById('offerSeats');
+    const seatsHint = document.getElementById('offerSeatsHint');
+    const oneSeatAction = document.getElementById('offerUseOneSeat');
+    const seatTicket = document.getElementById('offerSeatTicket');
+    let carSeatDraft = '1';
+
+    function syncOfferSeats({ changedVehicle = false, corrected = false } = {}) {
+      if (!vehicleTypeInput || !offerSeatsInput || !seatsHint || !oneSeatAction) return;
+      const bike = vehicleTypeInput.value === 'Bike';
+      const value = offerSeatsInput.value;
+      if (bike && changedVehicle && /^[1-4]$/.test(value)) carSeatDraft = value;
+      offerSeatsInput.max = bike ? '1' : '4';
+      if (!bike && changedVehicle) offerSeatsInput.value = carSeatDraft;
+      const bikeInvalid = bike && offerSeatsInput.value !== '1';
+      if (seatTicket) seatTicket.hidden = !bikeInvalid;
+      if (bikeInvalid) offerSeatsInput.setAttribute('aria-invalid', 'true');
+      else offerSeatsInput.removeAttribute('aria-invalid');
+      seatsHint.textContent = bikeInvalid ? 'Bikes have one pillion seat. Choose Use 1 seat to continue.'
+        : corrected ? 'Corrected to 1 seat.'
+        : bike ? 'Bikes have one pillion seat.' : 'Choose between 1 and 4 passenger seats.';
+    }
+
+    vehicleTypeInput?.addEventListener('change', () => {
+      syncOfferSeats({ changedVehicle: true });
       updateUberBenchmarkForRoute();
+    });
+    offerSeatsInput?.addEventListener('input', () => syncOfferSeats());
+    offerSeatsInput?.addEventListener('invalid', event => {
+      if (vehicleTypeInput?.value !== 'Bike') return;
+      event.preventDefault();
+      syncOfferSeats();
+      offerSeatsInput.focus();
+    });
+    oneSeatAction?.addEventListener('click', () => {
+      offerSeatsInput.value = '1';
+      syncOfferSeats({ corrected: true });
+      offerSeatsInput.focus();
     });
 
     document.getElementById('offerDestination')?.addEventListener('change', updateUberBenchmarkForRoute);
 
     // Offer Price Preview (Driver decides price, compared with Uber reference)
     function updateOfferPricePreview() {
-      const benchmark = Math.max(20, parseFloat(document.getElementById('offerUberBenchmark')?.value) || 200);
+      const benchmark = Math.max(30, parseFloat(document.getElementById('offerUberBenchmark')?.value) || 200);
       const fareInput = document.getElementById('offerStudentFare');
       let customFare = parseFloat(fareInput?.value);
       if (isNaN(customFare) || customFare < 0) {
@@ -3742,26 +3815,36 @@
       if (pill) {
         if (diff > 0) {
           pill.className = "self-start sm:self-auto bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-extrabold px-2.5 py-1 rounded-xl";
-          pill.textContent = `Save ₹${diff} (${pct}% OFF Uber)`;
+          pill.textContent = `Save ₹${diff} (${pct}% below estimate)`;
         } else if (diff === 0) {
           pill.className = "self-start sm:self-auto bg-brand-500/20 text-brand-300 border border-brand-500/30 text-[11px] font-extrabold px-2.5 py-1 rounded-xl";
-          pill.textContent = `Matches Uber (₹${benchmark})`;
+          pill.textContent = `Matches estimate (₹${benchmark})`;
         } else {
           pill.className = "self-start sm:self-auto bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] font-extrabold px-2.5 py-1 rounded-xl";
-          pill.textContent = `₹${Math.abs(diff)} Higher than Uber`;
+          pill.textContent = `₹${Math.abs(diff)} above estimate`;
         }
       }
 
       if (advisory) {
-        if (diff > 0) {
-          advisory.innerHTML = `<span><svg class="cp-icon" aria-hidden="true"><use href="#cp-info"></use></svg></span> <span>Great price! Students save ₹${diff} vs commercial Uber (${pct}% OFF) and are eager to join.</span>`;
-        } else if (diff === 0) {
-          advisory.innerHTML = `<span>ℹ️</span> <span>Price matches normal Uber fare. Giving a small student discount usually fills empty seats in minutes.</span>`;
-        } else {
-          advisory.innerHTML = `<span><svg class="cp-icon" aria-hidden="true"><use href="#cp-alert"></use></svg></span> <span class="text-rose-300 font-semibold">Priced higher than commercial Uber (₹${benchmark}). Consider a lower price to attract student riders.</span>`;
-        }
+        const comparison = diff > 0 ? `₹${diff} below the estimate.`
+          : diff === 0 ? 'Matches the estimate.' : `₹${-diff} above the estimate.`;
+        advisory.textContent = `${comparison} This is a guide, not a live fare. You can post at your chosen price.`;
+      }
+      const estimateAction = document.getElementById('offerUseEstimate');
+      if (estimateAction) {
+        estimateAction.hidden = diff >= 0;
+        estimateAction.dataset.fare = String(Math.round(benchmark));
+        estimateAction.textContent = `Use ₹${Math.round(benchmark)}`;
       }
     }
+
+    document.getElementById('offerUseEstimate')?.addEventListener('click', event => {
+      const fare = document.getElementById('offerStudentFare');
+      fare.value = event.currentTarget.dataset.fare;
+      fare.dataset.userEdited = 'true';
+      updateOfferPricePreview();
+      fare.focus();
+    });
 
     document.getElementById('offerUberBenchmark')?.addEventListener('input', () => {
       const bench = parseFloat(document.getElementById('offerUberBenchmark')?.value) || 200;
@@ -3818,8 +3901,15 @@
         submitBtn.textContent = "Publishing to Campus Network...";
       }
 
-      const pickup = document.getElementById('offerPickupGate').value;
-      const destination = document.getElementById('offerDestination').value;
+      const status = document.getElementById('offerRideStatus');
+      const pickup = document.getElementById('offerPickupGate').value.trim();
+      const destination = document.getElementById('offerDestination').value.trim();
+      status.textContent = '';
+      if (![pickup,destination].every(label => window.CampusPoolNamedPlaces?.isPublicName(label))) {
+        status.textContent = 'Enter named public meeting places for both ends, not coordinates.';
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Publish peer ride'; }
+        return;
+      }
       const vehicle = document.getElementById('offerVehicleType').value;
       const vehicleModel = document.getElementById('offerVehicleModel').value.trim();
       let seats = parseInt(document.getElementById('offerSeats').value, 10) || 1;
@@ -3827,8 +3917,15 @@
       if (vehicle === 'Bike') {
         seats = 1;
       }
-      const departureTime = document.getElementById('offerDepartureTime').value.trim();
-      const benchmark = Math.max(20, parseFloat(document.getElementById('offerUberBenchmark')?.value) || 200);
+      const localDeparture = document.getElementById('offerDepartureTime').value;
+      const departure = window.CampusPoolNamedPlaces?.puneInstant(localDeparture);
+      if (!departure || new Date(departure) <= new Date()) {
+        status.textContent = 'Choose a future departure in Pune time.';
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Publish peer ride'; }
+        return;
+      }
+      const departureTime = new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(departure))+' IST';
+      const benchmark = Math.max(30, parseFloat(document.getElementById('offerUberBenchmark')?.value) || 200);
       let studentFare = parseFloat(document.getElementById('offerStudentFare')?.value);
       if (isNaN(studentFare) || studentFare <= 0) {
         studentFare = Math.round(benchmark * 0.65);
@@ -3861,15 +3958,15 @@
           if (typeof window.CampusPoolMobilityBuildRoute !== 'function') {
             throw new Error('Nearby matching is unavailable. Please disable route matching to post normally.');
           }
+          const from = window.CampusPoolNamedPlaces.find(pickup);
+          const to = window.CampusPoolNamedPlaces.find(destination);
+          if (!from || !to) throw new Error('Choose both places from the mapped list, or turn off nearby matching to post normally.');
           Object.assign(ridePayload,window.CampusPoolMobilityBuildRoute({
-            pickupLat:document.getElementById('offerMobilityPickupLat').value,
-            pickupLon:document.getElementById('offerMobilityPickupLon').value,
-            dropoffLat:document.getElementById('offerMobilityDropoffLat').value,
-            dropoffLon:document.getElementById('offerMobilityDropoffLon').value,
-            departureAt:document.getElementById('offerMobilityDepartureAt').value
+            pickupLat:from.lat, pickupLon:from.lon, dropoffLat:to.lat, dropoffLon:to.lon,
+            departureAt:departure
           }));
         } catch (err) {
-          showToast(err.message || 'Choose a valid geocoded route to enable matching.', '⚠️');
+          status.textContent = err.message || 'Choose named places from the mapped list to enable matching.';
           if (submitBtn) {
             submitBtn.disabled = false;
             submitBtn.textContent = 'Publish Peer Commute';
@@ -3894,7 +3991,11 @@
           return;
         }
 
-        const savedRide = (resp.ok && data.ride) ? data.ride : { id: "ride_" + (appState.rides.length + 1), ...ridePayload };
+        if (!data.ride?.id) {
+          status.textContent = 'No confirmation came back. Check My Rides before trying again.';
+          return;
+        }
+        const savedRide = data.ride;
 
         appState.rides.unshift(savedRide);
         appState.myOfferedRides.unshift(savedRide);
@@ -3903,6 +4004,8 @@
         renderRidesGrid();
         renderMyRidesViews();
         document.getElementById('offerRideForm').reset();
+        carSeatDraft = '1';
+        syncOfferSeats();
         if (fareInputEl) fareInputEl.dataset.userEdited = 'false';
         updateUberBenchmarkForRoute();
 
@@ -3913,7 +4016,7 @@
         syncUserBookings();
       } catch (err) {
         console.warn("Backend ride post error:", err);
-        showToast("Ride published locally.", "🚀");
+        status.textContent = 'No confirmation came back. Check My Rides before trying again.';
       } finally {
         if (submitBtn) {
           submitBtn.disabled = false;

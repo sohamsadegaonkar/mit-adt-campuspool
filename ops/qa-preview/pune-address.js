@@ -109,5 +109,5 @@
       if(inFlightKeys.get(node)===key){inFlightKeys.delete(node);node.textContent='Address temporarily unavailable';}
     });
   }
-  window.CampusPoolQAPuneAddress={write};
+  window.CampusPoolQAPuneAddress={write,lookup};
 })();
