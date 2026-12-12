@@ -447,3 +447,27 @@ body #rideRouteModal .ride-route-dialog-actions a:not([hidden]){background:var(-
   .cp-atlas-controls .cp-ride-primary:active:not(:disabled){transform:translate(1px,1px)}
 }
 #rideRouteModal .ride-route-panel:has(.cp-route-map:not([hidden])){width:min(100%,640px)}
+
+/* Campus overview place presets and unavailable fare suggestions. */
+.map-preset-btn {
+  padding: .3rem .65rem;
+  border: 1px solid #c7d3ca;
+  border-radius: .45rem;
+  background: #f4f8f4;
+  color: #294138;
+  font-weight: 650;
+  cursor: pointer;
+}
+.map-preset-btn[aria-pressed="true"] {
+  border-color: #16392c;
+  background: #16392c;
+  color: #fff;
+}
+.map-preset-btn:focus-visible {
+  outline: 2px solid #246846;
+  outline-offset: 2px;
+}
+.cp-ride-offer .preset-discount-btn:disabled {
+  opacity: .56;
+  cursor: not-allowed;
+}

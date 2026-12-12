@@ -574,7 +574,7 @@
               <div class="text-right">
                 <div class="flex items-center gap-1 justify-end">
                   <span class="text-xs text-slate-400 font-bold">₹</span>
-                  <input type="number" id="offerUberBenchmark" aria-label="Estimated comparison fare in rupees" value="320" step="any" class="w-20 bg-slate-900 border border-slate-700 text-white font-extrabold text-sm rounded-lg px-2 py-1 text-right focus:ring-2 focus:ring-brand-500 focus:outline-none" title="Editable comparison estimate, not a live quote.">
+                  <input type="text" id="offerUberBenchmark" aria-label="Estimated comparison fare in rupees" aria-describedby="offerEstimateStatus" inputmode="decimal" value="320" maxlength="16" class="w-20 bg-slate-900 border border-slate-700 text-white font-extrabold text-sm rounded-lg px-2 py-1 text-right focus:ring-2 focus:ring-brand-500 focus:outline-none" title="Editable comparison estimate, not a live quote.">
                 </div>
                 <span class="text-[9px] text-slate-500">Not a live quote</span>
               </div>
@@ -593,6 +593,7 @@
                 25% OFF (<span class="chip-price" id="chipPrice25">₹240</span>)
               </button>
             </div>
+            <p id="offerEstimateStatus" class="text-[11px] text-slate-400" role="status"></p>
           </div>
 
           <!-- Driver Decides the Ride Share Price -->
@@ -611,7 +612,7 @@
 
             <div class="relative offer-fare-field">
               <span aria-hidden="true" class="absolute left-3.5 top-2.5 text-emerald-400 font-extrabold text-lg">₹</span>
-              <input type="number" id="offerStudentFare" value="104" min="20" step="1" required="" class="w-full bg-slate-950 border border-emerald-500/50 text-white text-lg font-black rounded-xl pl-9 pr-4 py-2.5 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/30 focus:outline-none" placeholder="Enter seat fare">
+              <input type="number" id="offerStudentFare" value="104" min="20" max="10000" step="1" required="" class="w-full bg-slate-950 border border-emerald-500/50 text-white text-lg font-black rounded-xl pl-9 pr-4 py-2.5 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/30 focus:outline-none" placeholder="Enter seat fare">
             </div>
 
             <!-- Live Transparent Fee & Earnings Breakdown -->
@@ -735,23 +736,22 @@
 
           <!-- Destination Presets -->
           <div class="flex flex-wrap gap-1.5 text-xs">
-            <button class="map-preset-btn bg-brand-600 text-white font-bold px-2.5 py-1 rounded-lg cursor-pointer" data-query="MIT+ADT+University,+Loni+Kalbhor,+Pune">
+            <button type="button" class="map-preset-btn" data-campus-place="campus" aria-pressed="true" aria-controls="campusLeafletMap">
               Campus
             </button>
-            <button class="map-preset-btn bg-slate-800 text-slate-300 hover:bg-slate-700 font-semibold px-2.5 py-1 rounded-lg cursor-pointer border border-slate-700" data-query="Pune+Railway+Station">
+            <button type="button" class="map-preset-btn" data-campus-place="station" aria-pressed="false" aria-controls="campusLeafletMap">
               Pune Station
             </button>
-            <button class="map-preset-btn bg-slate-800 text-slate-300 hover:bg-slate-700 font-semibold px-2.5 py-1 rounded-lg cursor-pointer border border-slate-700" data-query="Hadapsar+Gadital+Bus+Stop+Pune">
+            <button type="button" class="map-preset-btn" data-campus-place="hadapsar" aria-pressed="false" aria-controls="campusLeafletMap">
               Hadapsar
             </button>
-            <button class="map-preset-btn bg-slate-800 text-slate-300 hover:bg-slate-700 font-semibold px-2.5 py-1 rounded-lg cursor-pointer border border-slate-700" data-query="Swargate+Bus+Station+Pune">
+            <button type="button" class="map-preset-btn" data-campus-place="swargate" aria-pressed="false" aria-controls="campusLeafletMap">
               Swargate
             </button>
           </div>
         </div>
 
-        <!-- Map Iframe Container -->
-                <!-- Free Interactive Leaflet Map & GPS Locator -->
+        <!-- Interactive Leaflet Map & GPS Locator -->
         <div class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div class="flex items-center gap-2">
@@ -770,10 +770,6 @@
           </div>
 
           <div class="relative rounded-2xl overflow-hidden border border-slate-800 shadow-inner bg-slate-950">
-            
-          <!-- CP-004: Accessible Google Maps Frame -->
-          <iframe id="campusGoogleMapsIframe" title="MIT ADT campus gates and Pune commute map" class="w-full h-80 sm:h-96 border-0 rounded-2xl hidden" src="https://maps.google.com/maps?q=MIT+ADT+University,+Loni+Kalbhor,+Pune&z=15&output=embed" loading="lazy" allowfullscreen="" referrerpolicy="no-referrer-when-downgrade"></iframe>
-  
             <div id="campusLeafletMap" class="w-full h-80 sm:h-96 z-0"></div>
             <div class="absolute bottom-2 left-2 z-[400] bg-slate-900/90 backdrop-blur-xs border border-slate-800 px-2.5 py-1 rounded-lg text-[10px] font-semibold text-slate-300 shadow">
               <svg class="cp-icon" aria-hidden="true"><use href="#cp-pin"></use></svg> OpenStreetMap • 100% Free Real-Time Campus GPS
@@ -2150,7 +2146,7 @@
               <div>
                 <div class="flex items-baseline gap-1.5">
                   <span class="text-2xl font-black text-emerald-400">₹${ride.studentFare}</span>
-                  <span class="text-xs text-slate-500 line-through">Uber: ₹${ride.uberBenchmark}</span>
+                  ${ride.uberBenchmark > 0 ? `<span class="text-xs text-slate-500 line-through">Estimate: ₹${ride.uberBenchmark}</span>` : ''}
                 </div>
                 ${discountAmount > 0 ? `
                   <span class="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">Save ₹${discountAmount} (${discountPct}% OFF)</span>
@@ -3401,10 +3397,11 @@
               <span>Driver's Ride Share Price:</span>
               <span class="text-emerald-400 text-base font-black">₹${ride.studentFare}</span>
             </div>
-            <div class="flex justify-between text-slate-400 text-[11px]">
-              <span>Standard Uber Taxi Benchmark:</span>
-              <span class="line-through">₹${ride.uberBenchmark}</span>
-            </div>
+            ${ride.uberBenchmark > 0 ? `
+              <div class="flex justify-between text-slate-400 text-[11px]">
+                <span>Comparison estimate:</span>
+                <span class="line-through">₹${ride.uberBenchmark}</span>
+              </div>` : ''}
             <div class="flex justify-between text-emerald-400 font-extrabold text-[11px] pt-1 border-t border-emerald-500/20">
               <span>Student Savings:</span>
               <span>${(ride.uberBenchmark > ride.studentFare) ? `₹${ride.uberBenchmark - ride.studentFare} (${Math.round(((ride.uberBenchmark - ride.studentFare) / ride.uberBenchmark) * 100)}% OFF Uber)` : `Direct Peer Fare`}</span>
@@ -3716,33 +3713,38 @@
       'Pune Airport (Lohegaon)': { car: 380, bike: 190 }
     };
 
+    const offerBenchmarkInput = document.getElementById('offerUberBenchmark');
+    const fareInputEl = document.getElementById('offerStudentFare');
+    const discountButtons = document.querySelectorAll('.preset-discount-btn');
+    const MIN_SEAT_FARE = Number(fareInputEl?.min || 20);
+    const MAX_RIDE_MONEY = Number(fareInputEl?.max || 10000);
+    const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 });
+    const toPaisePrecision = amount => Math.round(amount * 100) / 100;
+
+    function offerComparisonEstimate() {
+      const entered = offerBenchmarkInput?.value.trim() || '';
+      if (!/^(?:[0-9]+(?:\.[0-9]{0,2})?|\.[0-9]{1,2})$/.test(entered)) return null;
+      const amount = Number(entered);
+      return amount >= 0.01 && amount <= MAX_RIDE_MONEY ? amount : null;
+    }
+
+    function selectedSeatFare() {
+      const amount = fareInputEl?.valueAsNumber;
+      return Number.isInteger(amount) && amount >= MIN_SEAT_FARE && amount <= MAX_RIDE_MONEY ? amount : null;
+    }
+
     function updateUberBenchmarkForRoute() {
       const dest = document.getElementById('offerDestination')?.value || 'Pune Railway Station';
       const vehicle = document.getElementById('offerVehicleType')?.value || 'Car';
       const routeData = ROUTE_UBER_BENCHMARKS[dest] || { car: 300, bike: 150 };
       const bench = (vehicle === 'Bike') ? routeData.bike : routeData.car;
 
-      const benchInput = document.getElementById('offerUberBenchmark');
       const destLabel = document.getElementById('uberDestDisplay');
       if (destLabel) destLabel.textContent = dest;
-      if (benchInput) benchInput.value = bench;
-
-      // Update quick set discount chips
-      const p50 = Math.round(bench * 0.50);
-      const p35 = Math.round(bench * 0.65);
-      const p25 = Math.round(bench * 0.75);
-      const c50 = document.getElementById('chipPrice50');
-      const c35 = document.getElementById('chipPrice35');
-      const c25 = document.getElementById('chipPrice25');
-      if (c50) c50.textContent = `₹${p50}`;
-      if (c35) c35.textContent = `₹${p35}`;
-      if (c25) c25.textContent = `₹${p25}`;
-
-      const fareInput = document.getElementById('offerStudentFare');
-      if (fareInput && (!fareInput.dataset.userEdited || fareInput.dataset.userEdited === 'false')) {
-        fareInput.value = p35;
+      if (offerBenchmarkInput) offerBenchmarkInput.value = bench;
+      if (fareInputEl && fareInputEl.dataset.userEdited !== 'true') {
+        fareInputEl.value = Math.round(bench * 0.65);
       }
-
       updateOfferPricePreview();
     }
 
@@ -3788,91 +3790,80 @@
 
     document.getElementById('offerDestination')?.addEventListener('change', updateUberBenchmarkForRoute);
 
-    // Offer Price Preview (Driver decides price, compared with Uber reference)
+    function setSuggestedFare(amount, focus = false) {
+      if (!fareInputEl || !Number.isInteger(amount) || amount < MIN_SEAT_FARE || amount > MAX_RIDE_MONEY) return;
+      fareInputEl.value = amount;
+      fareInputEl.dataset.userEdited = 'true';
+      updateOfferPricePreview();
+      if (focus) fareInputEl.focus();
+    }
+
     function updateOfferPricePreview() {
-      const benchmark = Math.max(30, parseFloat(document.getElementById('offerUberBenchmark')?.value) || 200);
-      const fareInput = document.getElementById('offerStudentFare');
-      let customFare = parseFloat(fareInput?.value);
-      if (isNaN(customFare) || customFare < 0) {
-        customFare = Math.round(benchmark * 0.65);
+      const benchmark = offerComparisonEstimate();
+      const fare = selectedSeatFare();
+      const fee = fare === null ? null : Math.round(fare * 0.10);
+      const diff = benchmark === null || fare === null ? null : toPaisePrecision(benchmark - fare);
+      const estimateStatus = document.getElementById('offerEstimateStatus');
+      const estimateInvalid = benchmark === null && !!offerBenchmarkInput?.value.trim();
+      if (estimateInvalid) offerBenchmarkInput.setAttribute('aria-invalid', 'true');
+      else offerBenchmarkInput?.removeAttribute('aria-invalid');
+      if (estimateStatus) {
+        estimateStatus.textContent = estimateInvalid
+          ? 'Use ₹0.01 to ₹10,000, with up to two decimal places, or leave it blank.'
+          : benchmark === null ? 'No comparison estimate. You can still set your own seat price.' : '';
       }
 
-      const appFee = Math.round(customFare * 0.10);
-      const driverTakeHome = Math.max(0, customFare - appFee);
-      const diff = benchmark - customFare;
-      const pct = Math.round((diff / benchmark) * 100);
+      discountButtons.forEach(button => {
+        const suggestion = benchmark === null ? null : Math.round(benchmark * Number(button.dataset.discount));
+        button.disabled = suggestion === null || suggestion < MIN_SEAT_FARE;
+        button.querySelector('.chip-price').textContent = button.disabled ? '—' : rupees.format(suggestion);
+      });
 
-      const p1 = document.getElementById('previewStudentFare');
-      const p2 = document.getElementById('previewDriverCut');
-      const p3 = document.getElementById('previewAppCut');
+      for (const [id, amount] of [
+        ['previewStudentFare', fare], ['previewDriverCut', fare === null ? null : fare - fee], ['previewAppCut', fee]
+      ]) {
+        const node = document.getElementById(id);
+        if (node) node.textContent = amount === null ? '—' : rupees.format(amount);
+      }
+
       const pill = document.getElementById('priceComparisonPill');
       const advisory = document.getElementById('priceAdvisoryText');
-
-      if (p1) p1.textContent = `₹${customFare}`;
-      if (p2) p2.textContent = `₹${driverTakeHome}`;
-      if (p3) p3.textContent = `₹${appFee}`;
-
+      const comparison = diff === null ? '' : diff > 0 ? `${rupees.format(diff)} below estimate`
+        : diff === 0 ? 'Matches estimate' : `${rupees.format(-diff)} above estimate`;
       if (pill) {
-        if (diff > 0) {
-          pill.className = "self-start sm:self-auto bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-extrabold px-2.5 py-1 rounded-xl";
-          pill.textContent = `Save ₹${diff} (${pct}% below estimate)`;
-        } else if (diff === 0) {
-          pill.className = "self-start sm:self-auto bg-brand-500/20 text-brand-300 border border-brand-500/30 text-[11px] font-extrabold px-2.5 py-1 rounded-xl";
-          pill.textContent = `Matches estimate (₹${benchmark})`;
-        } else {
-          pill.className = "self-start sm:self-auto bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] font-extrabold px-2.5 py-1 rounded-xl";
-          pill.textContent = `₹${Math.abs(diff)} above estimate`;
+        pill.hidden = diff === null;
+        pill.textContent = comparison;
+        if (diff !== null) {
+          const tone = diff > 0 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+            : diff === 0 ? 'bg-brand-500/20 text-brand-300 border-brand-500/30'
+            : 'bg-rose-500/20 text-rose-300 border-rose-500/30';
+          pill.className = `self-start sm:self-auto border text-[11px] font-extrabold px-2.5 py-1 rounded-xl ${tone}`;
         }
       }
-
       if (advisory) {
-        const comparison = diff > 0 ? `₹${diff} below the estimate.`
-          : diff === 0 ? 'Matches the estimate.' : `₹${-diff} above the estimate.`;
-        advisory.textContent = `${comparison} This is a guide, not a live fare. You can post at your chosen price.`;
+        advisory.textContent = comparison ? `${comparison}. This is a guide, not a live fare. You can post at your chosen price.` : '';
       }
       const estimateAction = document.getElementById('offerUseEstimate');
       if (estimateAction) {
-        estimateAction.hidden = diff >= 0;
-        estimateAction.dataset.fare = String(Math.round(benchmark));
-        estimateAction.textContent = `Use ₹${Math.round(benchmark)}`;
+        const suggestedFare = benchmark === null ? 0 : Math.round(benchmark);
+        estimateAction.hidden = diff === null || diff >= 0 || suggestedFare < MIN_SEAT_FARE;
+        estimateAction.dataset.fare = estimateAction.hidden ? '' : String(suggestedFare);
+        estimateAction.textContent = estimateAction.hidden ? '' : `Use ${rupees.format(suggestedFare)}`;
       }
     }
 
     document.getElementById('offerUseEstimate')?.addEventListener('click', event => {
-      const fare = document.getElementById('offerStudentFare');
-      fare.value = event.currentTarget.dataset.fare;
-      fare.dataset.userEdited = 'true';
-      updateOfferPricePreview();
-      fare.focus();
+      if (!event.currentTarget.hidden) setSuggestedFare(Number(event.currentTarget.dataset.fare), true);
     });
-
-    document.getElementById('offerUberBenchmark')?.addEventListener('input', () => {
-      const bench = parseFloat(document.getElementById('offerUberBenchmark')?.value) || 200;
-      const c50 = document.getElementById('chipPrice50');
-      const c35 = document.getElementById('chipPrice35');
-      const c25 = document.getElementById('chipPrice25');
-      if (c50) c50.textContent = `₹${Math.round(bench * 0.50)}`;
-      if (c35) c35.textContent = `₹${Math.round(bench * 0.65)}`;
-      if (c25) c25.textContent = `₹${Math.round(bench * 0.75)}`;
-      updateOfferPricePreview();
-    });
-
-    const fareInputEl = document.getElementById('offerStudentFare');
+    offerBenchmarkInput?.addEventListener('input', updateOfferPricePreview);
     fareInputEl?.addEventListener('input', () => {
       fareInputEl.dataset.userEdited = 'true';
       updateOfferPricePreview();
     });
-
-    document.querySelectorAll('.preset-discount-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        const discountMult = parseFloat(e.currentTarget.getAttribute('data-discount')) || 0.65;
-        const bench = parseFloat(document.getElementById('offerUberBenchmark')?.value) || 200;
-        const newFare = Math.round(bench * discountMult);
-        if (fareInputEl) {
-          fareInputEl.value = newFare;
-          fareInputEl.dataset.userEdited = 'true';
-        }
-        updateOfferPricePreview();
+    discountButtons.forEach(button => {
+      button.addEventListener('click', () => {
+        const benchmark = offerComparisonEstimate();
+        if (!button.disabled && benchmark !== null) setSuggestedFare(Math.round(benchmark * Number(button.dataset.discount)));
       });
     });
 
@@ -3925,10 +3916,12 @@
         return;
       }
       const departureTime = new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(departure))+' IST';
-      const benchmark = Math.max(30, parseFloat(document.getElementById('offerUberBenchmark')?.value) || 200);
-      let studentFare = parseFloat(document.getElementById('offerStudentFare')?.value);
-      if (isNaN(studentFare) || studentFare <= 0) {
-        studentFare = Math.round(benchmark * 0.65);
+      const benchmark = offerComparisonEstimate() ?? 0;
+      const studentFare = selectedSeatFare();
+      if (studentFare === null) {
+        fareInputEl?.reportValidity();
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Publish peer ride'; }
+        return;
       }
       const appFee = Math.round(studentFare * 0.10);
       const driverPayout = Math.max(0, studentFare - appFee);
@@ -4023,21 +4016,6 @@
           submitBtn.textContent = "Publish Peer Commute";
         }
       }
-    });
-
-    // Map Presets
-    document.querySelectorAll('.map-preset-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        document.querySelectorAll('.map-preset-btn').forEach(b => {
-          b.className = "map-preset-btn bg-slate-800 text-slate-300 hover:bg-slate-700 font-semibold px-2.5 py-1 rounded-lg cursor-pointer border border-slate-700";
-        });
-        e.currentTarget.className = "map-preset-btn bg-brand-600 text-white font-bold px-2.5 py-1 rounded-lg cursor-pointer";
-        const query = e.currentTarget.getAttribute('data-query');
-        const iframe = document.getElementById('campusGoogleMapsIframe');
-        if (iframe) {
-          iframe.src = `https://maps.google.com/maps?q=${encodeURIComponent(query)}&z=14&output=embed`;
-        }
-      });
     });
 
     // Emergency SOS Quick Button (BUG-01, CP-002)
@@ -4171,14 +4149,42 @@
         `);
       });
 
+      // All shortcuts move the visible Leaflet map, never an external iframe.
+      const placePresets = new Map([
+        ['campus', { name: 'Campus', coords: CAMPUS_COORDS.center, zoom: 15 }],
+        ['station', { ...CAMPUS_COORDS.station, zoom: 16 }],
+        ['hadapsar', { ...CAMPUS_COORDS.hadapsar, zoom: 16 }],
+        ['swargate', { ...CAMPUS_COORDS.swargate, zoom: 16 }],
+      ]);
+      const presetButtons = document.querySelectorAll('.map-preset-btn');
+      const selectPreset = selected => {
+        presetButtons.forEach(button => button.setAttribute('aria-pressed', String(button === selected)));
+      };
+      function focusCampusMap(target, zoom) {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          campusLeafletMapInstance.setView(target.coords, zoom, { animate: false });
+        } else {
+          campusLeafletMapInstance.flyTo(target.coords, zoom, { duration: 0.8 });
+        }
+        showToast(`Focused on ${target.name}`, "📍");
+      }
+      presetButtons.forEach(button => {
+        button.addEventListener('click', () => {
+          const target = placePresets.get(button.dataset.campusPlace);
+          if (!target) return;
+          selectPreset(button);
+          focusCampusMap(target, target.zoom);
+        });
+      });
+
       // Focus Buttons
       document.querySelectorAll('.gate-focus-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
           const gId = e.currentTarget.getAttribute('data-gate');
           const target = CAMPUS_COORDS['gate' + gId];
           if (target && campusLeafletMapInstance) {
-            campusLeafletMapInstance.flyTo(target.coords, 17, { duration: 1.2 });
-            showToast(`Focused on ${target.name}`, "📍");
+            selectPreset(null);
+            focusCampusMap(target, 17);
           }
         });
       });

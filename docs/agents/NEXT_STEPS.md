@@ -1,5 +1,9 @@
 # CampusPool — prioritized next steps and ownership
 
+## Next review: synthetic QA fare/map candidate
+
+S2: review [CP-RIDE-QA-FIX r1](tasks/2026-12-10-qa-fare-map-fixes.md) against the pinned QA baseline and confirm nonblocking invalid estimates, valid prices, and all Leaflet presets. After exact review, S1 can prepare the separately gated hosted synthetic rerun; no wider QA, merge, or release from this branch.
+
 ## 2026-12-08 UTC: Saved registration draft follow-up
 
 Review the docs-only successor to [draft PR #84](https://github.com/sohamsadegaonkar/mit-adt-campuspool/pull/84) by comparing it with `077f22b` and running the unchanged documentation check against the PR base and successor. Confirm that only these two status files changed. Keep saved registration disabled and the PR in draft; staging and rollout require separate decisions.

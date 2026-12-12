@@ -1,5 +1,9 @@
 # CampusPool — current engineering status
 
+## 2026-12-10 UTC: CampusPool synthetic QA fare/map candidate
+
+[CP-RIDE-QA-FIX r1](tasks/2026-12-10-qa-fare-map-fixes.md) fixes invalid fare comparisons and city shortcuts in a local candidate based on the current synthetic QA tree. Four Chromium browser regressions and eleven gateway/session contracts passed. This is not the hosted revision; S2 review and any separately authorized hosted verification are pending. Main, ordinary staging, Flutter and production were not changed. Release remains on hold.
+
 ## 2026-12-08 UTC: Saved registration draft
 
 [Draft PR #84](https://github.com/sohamsadegaonkar/mit-adt-campuspool/pull/84) has seven passing hosted checks at `077f22b`; the [documentation check](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/48056992748) flagged these two missing status updates. The dedicated saved-registration browser and separate PostgreSQL restore checks ran locally with synthetic data, not in hosted CI. Saved registration remains off by default. This draft has not been deployed.
