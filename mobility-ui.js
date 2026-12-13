@@ -117,6 +117,8 @@
   const byId=id=>document.getElementById(id);
   const state={enabled:false,csrf:null,intent:null,busy:false,map:null,mark:null,models:null,
     mode:null,pending:null,confirmed:{Pickup:null,Dropoff:null},minimized:false,expanded:false,requestSeq:0,sessionEpoch:0};
+  // The isolated QA gateway may supply its same-origin archive lookup.
+  const lookupPinAddress=null;
   function message(text){const node=byId('mobilityStatus');if(node)node.textContent=text;}
   function saveMessage(text){const node=byId('mobilitySaveStatus');if(node)node.textContent=text;}
   function editingButton(){return state.mode?byId('mobilityPick'+state.mode):null;}
@@ -310,11 +312,15 @@
     }catch(_){if(isCurrentRequest(epoch))message('Matching search failed. Try again later.');}
     finally{if(session===state.sessionEpoch)setBusy(false);}
   }
+  function placeLabel(id,text){
+    const node=byId(id);
+    if(node.textContent!==text)node.textContent=text;
+  }
   function renderEditor(){
     const active=!!state.mode;
     for(const end of ['Pickup','Dropoff']){
       const confirmed=state.confirmed[end];
-      byId('mobility'+end+'Summary').textContent=confirmed?.label||'Not selected';
+      placeLabel('mobility'+end+'Summary',confirmed?.label||'Not selected');
       const btn=byId('mobilityPick'+end);
       btn.textContent=(confirmed?'Change ':'Choose ')+(end==='Pickup'?'pickup':'drop-off');
       btn.setAttribute('aria-expanded',String(state.mode===end));
@@ -334,7 +340,7 @@
     expand.setAttribute('aria-label',state.expanded?'Compact map':'Expand map');
     expand.setAttribute('aria-pressed',String(state.expanded));
     byId('mobilityMapCentre').hidden=state.minimized||!state.map;
-    byId('mobilitySelectedPlace').textContent=state.pending?.label||'No place selected';
+    placeLabel('mobilitySelectedPlace',state.pending?.label||'No place selected');
     const confirm=byId('mobilityConfirmPlace');
     confirm.disabled=!state.pending||state.busy;
     confirm.textContent='Confirm '+(state.mode==='Dropoff'?'drop-off':'pickup');
@@ -368,20 +374,38 @@
       host.append(btn);
     }
   }
+  function showPendingMarker(recenter=false){
+    const map=state.map,point=state.pending;
+    if(!map||!point)return;
+    state.mark?.remove();
+    state.mark=root.L.circleMarker([point.lat,point.lon],{radius:8,color:'#16392c',fillColor:'#dfff43',fillOpacity:1,weight:3,interactive:false}).addTo(map);
+    if(point.hasNearbyLabel){
+      const name=document.createElement('span');name.textContent=point.label;
+      state.mark.bindTooltip(name,{permanent:true,direction:'right',offset:[10,0],className:'cp-model-label'});
+    }
+    if(recenter)map.setView([point.lat,point.lon],Math.max(map.getZoom(),16),{animate:false});
+  }
   function setPending(point,recenter=false){
     if(!state.mode||!point)return;
-    state.pending={lat:point.lat,lon:point.lon,label:point.label};
-    const map=state.map;
-    if(map){
-      state.mark?.remove();
-      state.mark=root.L.circleMarker([point.lat,point.lon],{radius:8,color:'#16392c',fillColor:'#dfff43',fillOpacity:1,weight:3,interactive:false}).addTo(map);
-      if(!point.label.startsWith('No mapped address')){
-        const name=document.createElement('span');name.textContent=point.label;
-        state.mark.bindTooltip(name,{permanent:true,direction:'right',offset:[10,0],className:'cp-model-label'});
-      }
-      if(recenter)map.setView([point.lat,point.lon],Math.max(map.getZoom(),16),{animate:false});
-    }
+    const selection={lat:point.lat,lon:point.lon,label:point.label,hasNearbyLabel:point.hasNearbyLabel??true};
+    state.pending=selection;
+    showPendingMarker(recenter);
     saveMessage('');
+    renderEditor();
+    return selection;
+  }
+  async function resolvePinAddress(end,selection){
+    let nearby,failed=false;
+    try{nearby=await lookupPinAddress(selection.lat,selection.lon);}
+    catch(_){failed=true;}
+    // Confirm hands the same selection to the endpoint's summary. A
+    // re-selection at identical coordinates is still a different selection.
+    const inEditor=state.mode===end&&state.pending===selection;
+    if(!inEditor&&state.confirmed[end]!==selection)return;
+    selection.hasNearbyLabel=!!nearby;
+    selection.label=nearby?'Near '+nearby
+      :failed?'Address temporarily unavailable':'No mapped address at this point';
+    if(inEditor)showPendingMarker();
     renderEditor();
   }
   function choosePoint(point){
@@ -391,8 +415,11 @@
       return;
     }
     const hit=places.map(place=>[place,point.distanceTo([place.lat,place.lon])]).sort((a,b)=>a[1]-b[1])[0];
-    const label=hit&&hit[1]<=160?'Near '+hit[0].label:'No mapped address at this point';
-    setPending({lat:point.lat,lon:point.lng,label});
+    const end=state.mode,landmark=hit&&hit[1]<=160?hit[0]:null;
+    const needsAddress=!landmark&&typeof lookupPinAddress==='function';
+    const label=landmark?'Near '+landmark.label:needsAddress?'Finding address…':'No mapped address at this point';
+    const selection=setPending({lat:point.lat,lon:point.lng,label,hasNearbyLabel:!!landmark});
+    if(needsAddress&&selection)void resolvePinAddress(end,selection);
   }
   function showModels(){
     const map=state.map;
@@ -452,7 +479,9 @@
       box.addEventListener('wheel',zoomFromWheel,{passive:false});
       map.once('unload',()=>box.removeEventListener('wheel',zoomFromWheel));
     }
-    if(state.pending)setPending(state.pending,true);
+    // A reopened confirmed pin is still the same selection, including while
+    // its address is loading. Rebuild the marker without replacing it.
+    if(state.pending)showPendingMarker(true);
     renderEditor();
     root.requestAnimationFrame(()=>state.map?.invalidateSize({pan:false}));
   }

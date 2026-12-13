@@ -85,24 +85,18 @@ function html(source){
   return result;
 }
 function mapScript(source){
-  if(source.includes("byId('mobilitySelectedPlace')")){
+  if(source.includes("'mobilitySelectedPlace'")){
     const layer=/root\.L\.tileLayer\('https:\/\/\{s\}\.tile\.openstreetmap\.org[^\n]+\n\s*attribution:[^\n]+\n\s*\}\)/g;
-    const afterPick='    setPending({lat:point.lat,lon:point.lng,label});';
+    const lookupSlot='  const lookupPinAddress=null;';
     const invalid='    if(!values.earliest||!values.latest||!Number.isFinite(start)||!Number.isFinite(end)||';
-    if(source.match(layer)?.length!==1||!source.includes(afterPick)||!source.includes(invalid))throw Error('Missing pinned QA atlas picker integration');
+    if(source.match(layer)?.length!==1||source.split(lookupSlot).length!==2||!source.includes(invalid))throw Error('Missing pinned QA atlas picker integration');
     return source.replace(layer,'root.CampusPoolQAPune.atlas()')
       .replace(invalid,
         "    if(!values.earliest||!values.latest||!Number.isFinite(start)||!Number.isFinite(end))throw Error('Enter both departure times.');\n"+
         "    if(end<=start)throw Error('Latest departure must be after earliest. If the trip crosses midnight, choose the next date.');\n"+
         "    if(start<now-10*60000)throw Error('Earliest departure has passed. Choose a future time.');\n"+
         "    if(")
-      .replace(afterPick,afterPick+`
-    if(!label.startsWith('No mapped address'))return;
-    const selected=state.pending;
-    root.CampusPoolQAPuneAddress.lookup(selected.lat,selected.lon,'').then(nearby=>{
-      if(!nearby)return;
-      if(state.pending===selected)setPending({...selected,label:'Near '+nearby});
-    }).catch(()=>{});`);
+      .replace(lookupSlot,"  const lookupPinAddress=(lat,lon)=>root.CampusPoolQAPuneAddress.lookup(lat,lon,'');");
   }
   // Apply only to the exact picker layer; don't change confirm, save, or error handling.
   const layer=/root\.L\.tileLayer\('https:\/\/tile\.openstreetmap\.org\/\{z\}\/\{x\}\/\{y\}\.png',\s*\{[\s\S]*?\}\)/;
