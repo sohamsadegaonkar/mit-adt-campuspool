@@ -11,7 +11,7 @@ tar -xzf pmtiles.tar.gz pmtiles
 # still serves this extract, recover that exact immutable snapshot, not a newer
 # map. This is a build-time fetch only. The final SHA-256 is the source of truth.
 recover_pinned_extract() {
-  local folder=$1 start end count status
+  local folder=$1 start end count status content_range
   local bytes=20500760 chunk=1048576
   local preview=https://campuspool-qa-synthetic.onrender.com/__qa/pune.pmtiles
   : > "$folder/recovered.pmtiles"
@@ -19,10 +19,16 @@ recover_pinned_extract() {
     end=$((start+chunk-1))
     if ((end>=bytes)); then end=$((bytes-1)); fi
     count=$((end-start+1))
-    status=$(curl -fsS --retry 1 --retry-delay 1 --connect-timeout 5 --max-time 18 \
+    # Separate cache keys by range and verify Content-Range, not just length.
+    status=$(curl -fsS --retry 1 --retry-delay 1 --connect-timeout 8 --max-time 40 \
       -H "Range: bytes=$start-$end" -H 'If-Match: "pune-20261206-ad54a04c"' \
-      --output "$folder/range.part" --write-out '%{http_code}' "$preview") || return 1
-    [[ $status == 206 && $(wc -c < "$folder/range.part") == "$count" ]] || return 1
+      -H 'Cache-Control: no-cache' --dump-header "$folder/range.headers" \
+      --output "$folder/range.part" --write-out '%{http_code}' "$preview?slice=$start-$end") || return 1
+    content_range=$(awk 'tolower($1)=="content-range:"{gsub(/\r/,""); $1=""; sub(/^ /,""); print}' "$folder/range.headers" | tail -1)
+    if [[ $status != 206 || $content_range != "bytes $start-$end/$bytes" || $(wc -c < "$folder/range.part") != "$count" ]]; then
+      printf 'Pinned Pune range response mismatch for %s–%s\n' "$start" "$end" >&2
+      return 1
+    fi
     cat "$folder/range.part" >> "$folder/recovered.pmtiles" || return 1
   done
   (cd "$folder" && echo 'ad54a04cb29630c8dc388eb6f1faddb0d83de68eeb1c6540a56f7f86b7b7fc96  recovered.pmtiles' | sha256sum -c -) || return 1
