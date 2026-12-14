@@ -236,12 +236,15 @@
     note.className='cp-preview-note';
     const privacy=document.createElement('p');
     privacy.textContent='Preview only. No texts or emails are sent. Do not enter personal details.';
+    const storage=document.createElement('p');
+    storage.id='cpPreviewAccountStorage';
+    storage.textContent='Test accounts are saved only in this temporary preview. For another signup, use a fresh private browser session.';
     status=document.createElement('p');
     status.id='cpPreviewStatus';
     status.setAttribute('role','status');
     retry=button('Try again',getPerson);
     retry.hidden=true;
-    note.append(privacy,status,retry);
+    note.append(privacy,storage,status,retry);
     form.prepend(note);
     for(const id of ['tabAuthRegister','tabAuthSignIn','switchToRegisterLink','switchToSignInLink',
       'backToStep1Btn','closeAuthModalBtn']){
@@ -276,6 +279,9 @@
     if(toast)new MutationObserver(()=>{
       if(shown(byId('authStep2EmailOtp'))&&/registered (email|campus)|check (your|its) inbox/i.test(toast.textContent)){
         say(toast,'Continue in the sign-in form.');
+      }
+      if(toast.textContent==='Campus account verified and registered successfully.'){
+        say(toast,'Test account saved in this preview.');
       }
       if(/^Seat booked with .+WhatsApp\./.test(toast.textContent))say(toast,'Test seat reserved. View My Bookings to review or cancel.');
       if(/^Ride posted and saved to campus database!/.test(toast.textContent))say(toast,'Test ride published. View My Bookings → As Driver to manage it.');
