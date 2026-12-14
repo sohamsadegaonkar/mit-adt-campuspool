@@ -28,7 +28,7 @@
     if(!left&&signInTimer!==null){clearInterval(signInTimer);signInTimer=null;}
     if(currentView()!=='login'||!shown(pane))return;
     if(left>0){
-      trigger.dataset.qaLoginPaused='true';
+      if(!trigger.dataset.qaLoginPaused)trigger.dataset.qaLoginPaused='true';
       if(!trigger.disabled)trigger.disabled=true;
       say(trigger,'Continue in '+left+'s');
     }else{
@@ -41,7 +41,9 @@
     if(signInPause){
       say(notice,left>0?signInLimited+' When the timer ends, select Continue.':
         signInPause.until?'You can try signing in again now.':signInLimited+' Wait a moment, then select Continue to try again.');
-      notice.classList.remove('hidden');
+      // auth's observer watches class attributes; even a no-op DOMTokenList
+      // write can queue another observer turn. Change visibility only once.
+      if(notice.classList.contains('hidden'))notice.classList.remove('hidden');
     }
   }
   const normalOpen=window.open.bind(window);
