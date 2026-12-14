@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/synthetic-qa-editable-contacts.yml'
       - 'e2e/synthetic-qa-editable-contacts.cjs'
+      - 'e2e/synthetic-qa-contact-reservations.test.cjs'
 permissions:
   contents: read
 jobs:
@@ -17,6 +18,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify contact reservation outcomes in the disposable runner
+        run: node --test e2e/synthetic-qa-contact-reservations.test.cjs
       - name: Install isolated Chromium runner
         run: |
           npm install --prefix "$RUNNER_TEMP/cp-pw" --no-audit --no-fund --ignore-scripts playwright@1.56.1

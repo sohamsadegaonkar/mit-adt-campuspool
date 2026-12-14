@@ -18,24 +18,62 @@ function normalizeContact(kind,value){
   const s=value.trim();
   return kind==='email'?s.toLowerCase():s.replace(/^\+91(?=\d{10}$)/,'');
 }
-function claimContacts(owners,c,payload){
+function reserveContacts(owners,c,payload){
+  if(c.provisional)return {status:409,message:'An earlier test save is not confirmed. Check saved contacts by reopening New account. If it stays unresolved, use a fresh private window.'};
   const pair=[['email',testEmail],['phone',testPhone]].map(([kind,format])=>
     [kind,format,normalizeContact(kind,payload[kind])]);
-  // Validate both before reserving either. Reservations live as long as the
-  // disposable fixture database, so an expired browser's account is not reused.
+  const additions=[];
+  // Validate both records before reserving either. The global locks include
+  // pending and confirmed values; only confirmed values may request a code.
   for(const [kind,format,value] of pair){
     if(matches(c,kind,value))continue;
     const label=kind==='email'?'email':'mobile number';
-    if(!format.test(value))return kind==='email'?
+    if(!format.test(value))return {status:422,message:kind==='email'?
       'Use a made-up email beginning with qa- and choose a campus suffix.':
-      'Use a fictional number between 6000000100 and 6000009999, or use the suggested number.';
-    if(owners[kind].has(value))return 'Choose a different test '+label+'.';
-    if(c.contacts[kind].size>=contactsPerKind)return 'This browser reached its test '+label+' limit. Use a fresh private window for another test.';
+      'Use a fictional number between 6000000100 and 6000009999, or use the suggested number.'};
+    if(owners[kind].has(value))return {status:422,message:'Choose a different test '+label+'.'};
+    if(c.contacts[kind].size>=contactsPerKind)return {status:422,message:'This browser reached its test '+label+' limit. Use a fresh private window for another test.'};
+    additions.push([kind,value]);
   }
-  for(const [kind,_format,value] of pair){owners[kind].add(value);c.contacts[kind].add(value);}
-  return '';
+  const reservation={email:pair[0][2],phone:pair[1][2],additions};
+  for(const [kind,value] of additions)owners[kind].add(value);
+  c.provisional=reservation;
+  return {reservation};
 }
-
+function settleReservation(owners,c,confirmed){
+  for(const [kind,value] of c.provisional.additions){
+    if(confirmed)c.contacts[kind].add(value);
+    else owners[kind].delete(value);
+  }
+  c.provisional=null;
+}
+function savedRegistration(got){
+  if(![200,201].includes(got.status))return null;
+  try{
+    const body=JSON.parse(got.body.toString('utf8')), s=body?.registration;
+    return body.success===true&&typeof s?.email==='string'&&typeof s.phone==='string'&&
+      typeof s.emailVerified==='boolean'&&typeof s.phoneVerified==='boolean'?s:null;
+  }catch{return null;}
+}
+function reconcileReservation(owners,c,route,got){
+  const p=c.provisional;
+  if(!p)return 'none';
+  const saved=savedRegistration(got);
+  if(saved&&saved.email===p.email&&saved.phone===p.phone){
+    settleReservation(owners,c,true);return 'confirmed';
+  }
+  // Status readback may run before an uncertain write settles. A mismatch or
+  // missing draft is not a rejection receipt; retain the reservation.
+  if(route==='registration-status')return 'pending';
+  // Known upstream client rejections are pre-write. A 200 from start with a
+  // different authoritative draft is the documented no-write existing-draft branch.
+  if([400,403,409,415,422,429].includes(got.status)||
+     (route==='registration-start'&&got.status===200&&saved)){
+    settleReservation(owners,c,false);return 'rejected';
+  }
+  return 'pending';
+}
+const pendingSave='The test save could not be confirmed. Reopen New account to check your saved contacts. If it is still unresolved, use a fresh private window.';
 function loadConfig(env){
   if(env.CP_QA_TEST_ONLY!=='YES'||Object.keys(env).some(k=>/TWILIO|RESEND|BREVO|MSG91|SMTP|DATABASE_URL|PGHOST|PGPASSWORD|API_KEY|AUTH_TOKEN/i.test(k))) throw Error('Synthetic-only gateway environment required');
   const port=Number(env.CP_QA_PORT), bind=env.CP_QA_BIND, origin=new URL(env.CP_QA_ORIGIN);
@@ -54,8 +92,12 @@ function matches(c,k,v){
   }
   return matches(c,'email',v)||matches(c,'phone',v);
 }
-function allowed(c,a,b,u){
+function allowed(c,a,b,u,reservation=null){
   if(u.searchParams.getAll('email').some(x=>!matches(c,'email',x))) return false;
+  if((a==='registration-start'||a==='registration-contacts')&&reservation&&reservation===c.provisional){
+    return !u.search&&normalizeContact('email',b.email)===reservation.email&&
+      normalizeContact('phone',b.phone)===reservation.phone;
+  }
   // The existing login UI calls this field "email" even when the person
   // entered their verified phone. Signup remains email-only at that route.
   const emailType=a==='verify-email-otp'&&b.isLoginFlow===true?'any':'email';
@@ -129,7 +171,12 @@ function forward(url,method,body,h,jar,ca){
       for(const k of ['x-registration-request','x-csrf-token','idempotency-key']) if(typeof h[k]==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(h[k]))headers[k]=h[k];
     }
     const r=https.request({hostname:'127.0.0.1',port:4199,path:url.pathname+url.search,method,headers,ca,agent:false,timeout:9000},
-      async x=>{try{resolve({status:x.statusCode,headers:x.headers,body:await drain(x,3*1024*1024)});}catch(e){reject(e);}});
+      async x=>{
+        // Headers can arrive even if a committed save's body is interrupted.
+        // Keep its resume cookie so ordinary status readback can reconcile.
+        storeCookies(jar,x.headers['set-cookie']);
+        try{resolve({status:x.statusCode,headers:x.headers,body:await drain(x,3*1024*1024)});}catch(e){reject(e);}
+      });
     r.on('timeout',()=>r.destroy(Error('Fixture timeout')));r.on('error',reject);r.end(body);
   });
 }
@@ -191,7 +238,7 @@ function start(cfg){
     const u=new URL(req.url,cfg.origin);
     if(u.origin!==cfg.origin.origin||u.search.length>1200)return reply(res,400,{error:'Invalid QA URL'});
     if(m==='POST'&&(req.headers.origin!==cfg.origin.origin||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')))return reply(res,403,{error:'Use the QA browser tab'});
-    let c,locked=false,captureFiles=[],field;
+    let c,locked=false,captureFiles=[],field,reservation=null;
     try{
       if(m==='GET'&&u.pathname==='/healthz'){
         const response=await forward(u,'GET',Buffer.alloc(0),{},new Map(),ca);
@@ -222,19 +269,30 @@ function start(cfg){
         try{payload=body.length?JSON.parse(body):{};}catch{return reply(res,400,{error:'Invalid JSON'});}
         if(!payload||Array.isArray(payload)||typeof payload!=='object')return reply(res,400,{error:'Invalid JSON object'});
       }
-      if(m==='POST'&&!u.search&&(a==='registration-start'||a==='registration-contacts')&&
-         Object.keys(payload).length===2&&Object.hasOwn(payload,'email')&&Object.hasOwn(payload,'phone')){
-        const message=claimContacts(owners,c,payload);
-        if(message)return reply(res,422,{error:'TEST_CONTACT_INVALID',message});
+      if(m==='POST'&&(a==='registration-start'||a==='registration-contacts')){
+        if(u.search||Object.keys(payload).length!==2||!Object.hasOwn(payload,'email')||!Object.hasOwn(payload,'phone'))
+          return reply(res,400,{error:'TEST_CONTACT_INVALID',message:'Enter a test email and mobile number.'});
+        const proposed=reserveContacts(owners,c,payload);
+        if(!proposed.reservation)return reply(res,proposed.status,{error:'TEST_CONTACT_INVALID',message:proposed.message});
+        reservation=proposed.reservation;
       }
-      if(!allowed(c,m==='POST'?a:null,payload,u))return reply(res,403,{error:'Fictional contact required',message:'Use a test contact saved in this browser. To use different details, save them in New account first.'});
+      if(!allowed(c,m==='POST'?a:null,payload,u,reservation)){
+        if(reservation)settleReservation(owners,c,false);
+        return reply(res,403,{error:'Fictional contact required',message:'Use a test contact saved in this browser. To use different details, save them in New account first.'});
+      }
       const mocks=m==='POST'?capture(a,payload,c):[];
       captureFiles=mocks.map(([channel,target])=>path.join(cfg.directory,crypto.createHash('sha256').update(channel+':'+target).digest('hex')));
       field=mocks[0]?.[2];
       for(const filename of captureFiles)purge(filename);
       const got=await forward(u,m,body,req.headers,c.jar,ca);
-      storeCookies(c.jar,got.headers['set-cookie']);
-      if(got.status===401&&got.headers['www-authenticate'])return reply(res,502,{error:'Private QA fixture not available'});
+      if(got.status===401&&got.headers['www-authenticate']){
+        if(reservation)settleReservation(owners,c,false);
+        return reply(res,502,{error:'Private QA fixture not available'});
+      }
+      if(reservation&&reconcileReservation(owners,c,a,got)==='pending')
+        return reply(res,503,{error:'TEST_SAVE_PENDING',message:pendingSave});
+      if(m==='POST'&&a==='registration-status'&&c.provisional)
+        reconcileReservation(owners,c,a,got);
       if(captureFiles.length&&got.status>=200&&got.status<300){
         const codes=captureFiles.map(readCode).filter(Boolean);
         if(codes.length===1){res.setHeader('X-CampusPool-QA-Code',codes[0]);res.setHeader('X-CampusPool-QA-Field',field);}
@@ -249,8 +307,10 @@ function start(cfg){
       if(m==='GET'&&u.pathname==='/mobility-ui.js'&&got.status===200)return res.end(boundary.mapScript(got.body.toString('utf8')));
       res.end(got.body);
     }catch{
-      if(!res.headersSent)reply(res,502,{error:'QA fixture could not complete this request'});
-      else res.end();
+      if(!res.headersSent){
+        if(reservation&&c?.provisional===reservation)reply(res,503,{error:'TEST_SAVE_PENDING',message:pendingSave});
+        else reply(res,502,{error:'QA fixture could not complete this request'});
+      }else res.end();
     }finally{
       for(const filename of captureFiles){try{purge(filename);}catch{}}
       if(locked)c.busy=false;
@@ -261,4 +321,4 @@ function start(cfg){
   return server;
 }
 if(require.main===module)start(loadConfig(process.env));
-module.exports={loadConfig,allowed,storeCookies,authCooldown,start};
+module.exports={loadConfig,allowed,storeCookies,authCooldown,start,reserveContacts,reconcileReservation};
