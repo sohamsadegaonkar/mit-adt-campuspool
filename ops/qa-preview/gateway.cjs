@@ -10,7 +10,31 @@ const staticPaths=new Set(['/','/index.html','/campuspool.css','/registration-ui
 const reads=new Set(['/api/auth/me','/api/auth/registration-config','/api/rides','/api/bookings','/api/my-rides','/api/mobility/intent','/api/mobility/matches','/api/user/settlement-status']);
 const auth=new Set(['registration-start','registration-contacts','registration-status','registration-recovery-request','registration-recovery-verify','send-email-otp','verify-email-otp','send-phone-otp','verify-phone-otp','register','login-request','logout']);
 const writes=new Set(['/api/mobility/intents','/api/mobility/intents/cancel','/api/rides','/api/rides/cancel','/api/bookings','/api/bookings/cancel']);
-const caseMs=45*60*1000, cap=96;
+const caseMs=45*60*1000, cap=96, contactsPerKind=5;
+const testEmail=/^qa-[a-z0-9](?:[a-z0-9._-]{0,30}[a-z0-9])?@(students\.mituniversity\.edu\.in|mituniversity\.edu\.in)$/;
+const testPhone=/^600000(?:0[1-9]|[1-9]\d)\d{2}$/;
+function normalizeContact(kind,value){
+  if(typeof value!=='string')return '';
+  const s=value.trim();
+  return kind==='email'?s.toLowerCase():s.replace(/^\+91(?=\d{10}$)/,'');
+}
+function claimContacts(owners,c,payload){
+  const pair=[['email',testEmail],['phone',testPhone]].map(([kind,format])=>
+    [kind,format,normalizeContact(kind,payload[kind])]);
+  // Validate both before reserving either. Reservations live as long as the
+  // disposable fixture database, so an expired browser's account is not reused.
+  for(const [kind,format,value] of pair){
+    if(matches(c,kind,value))continue;
+    const label=kind==='email'?'email':'mobile number';
+    if(!format.test(value))return kind==='email'?
+      'Use a made-up email beginning with qa- and choose a campus suffix.':
+      'Use a fictional number between 6000000100 and 6000009999, or use the suggested number.';
+    if(owners[kind].has(value))return 'Choose a different test '+label+'.';
+    if(c.contacts[kind].size>=contactsPerKind)return 'This browser reached its test '+label+' limit. Use a fresh private window for another test.';
+  }
+  for(const [kind,_format,value] of pair){owners[kind].add(value);c.contacts[kind].add(value);}
+  return '';
+}
 
 function loadConfig(env){
   if(env.CP_QA_TEST_ONLY!=='YES'||Object.keys(env).some(k=>/TWILIO|RESEND|BREVO|MSG91|SMTP|DATABASE_URL|PGHOST|PGPASSWORD|API_KEY|AUTH_TOKEN/i.test(k))) throw Error('Synthetic-only gateway environment required');
@@ -24,10 +48,11 @@ function loadConfig(env){
 }
 function matches(c,k,v){
   if(typeof v!=='string') return false;
-  const s=v.trim();
-  if(k==='email') return s.toLowerCase()===c.email;
-  if(k==='phone') return s===c.phone||s==='+91'+c.phone;
-  return matches(c,'email',s)||matches(c,'phone',s);
+  if(k==='email'||k==='phone'){
+    const value=normalizeContact(k,v);
+    return c.contacts?.[k]?.has(value)??value===c[k];
+  }
+  return matches(c,'email',v)||matches(c,'phone',v);
 }
 function allowed(c,a,b,u){
   if(u.searchParams.getAll('email').some(x=>!matches(c,'email',x))) return false;
@@ -42,11 +67,17 @@ function allowed(c,a,b,u){
   return true;
 }
 function capture(a,b,c){
-  if(a==='send-email-otp') return ['email',c.email,'email'];
-  if(a==='login-request') return ['email',c.email,'login'];
-  if(a==='send-phone-otp') return ['sms',c.phone,'sms'];
-  if(a==='registration-recovery-request') return b.channel==='email'?['email',c.email,'recovery']:['sms',c.phone,'recovery'];
-  return null;
+  if(a==='send-email-otp') return [['email',normalizeContact('email',b.email),'email']];
+  if(a==='login-request'){
+    const value=b.identifier??b.email??b.phone;
+    return matches(c,'email',value)?[['email',normalizeContact('email',value),'login']]:
+      [...c.contacts.email].map(email=>['email',email,'login']);
+  }
+  if(a==='send-phone-otp') return [['sms',normalizeContact('phone',b.phone),'sms']];
+  if(a==='registration-recovery-request') return b.channel==='email'?
+    [['email',normalizeContact('email',b.target),'recovery']]:
+    [['sms',normalizeContact('phone',b.target),'recovery']];
+  return [];
 }
 function purge(filename){
   try{fs.unlinkSync(filename);}catch(e){if(e.code!=='ENOENT')throw e;}
@@ -132,7 +163,7 @@ function start(cfg){
     res.on('close',()=>input.destroy());
     input.pipe(res);
   }
-  const cases=new Map();let issued=0;
+  const cases=new Map(), owners={email:new Set(),phone:new Set()};let issued=0;
   const secure=cfg.origin.protocol==='https:', cookie=secure?'__Host-cp_qa_case':'cp_qa_case';
   function getCase(req,res,create){
     const id=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookie+'='))?.slice(cookie.length+1);
@@ -143,6 +174,8 @@ function start(cfg){
     const key=crypto.randomBytes(24).toString('hex');
     const c={email:'campuspoolqa-'+key.slice(0,18)+'@students.mituniversity.edu.in',
       phone:'600000'+String(++issued).padStart(4,'0'),expires:Date.now()+caseMs,jar:new Map(),busy:false};
+    c.contacts={email:new Set([c.email]),phone:new Set([c.phone])};
+    owners.email.add(c.email);owners.phone.add(c.phone);
     cases.set(key,c);
     res.setHeader('Set-Cookie',cookie+'='+key+'; Path=/; Max-Age=2700; HttpOnly; SameSite=Strict'+(secure?'; Secure':''));
     return c;
@@ -155,7 +188,7 @@ function start(cfg){
     const u=new URL(req.url,cfg.origin);
     if(u.origin!==cfg.origin.origin||u.search.length>1200)return reply(res,400,{error:'Invalid QA URL'});
     if(m==='POST'&&(req.headers.origin!==cfg.origin.origin||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')))return reply(res,403,{error:'Use the QA browser tab'});
-    let c,locked=false,captureFile=null,field;
+    let c,locked=false,captureFiles=[],field;
     try{
       if(m==='GET'&&u.pathname==='/healthz'){
         const response=await forward(u,'GET',Buffer.alloc(0),{},new Map(),ca);
@@ -186,18 +219,22 @@ function start(cfg){
         try{payload=body.length?JSON.parse(body):{};}catch{return reply(res,400,{error:'Invalid JSON'});}
         if(!payload||Array.isArray(payload)||typeof payload!=='object')return reply(res,400,{error:'Invalid JSON object'});
       }
-      if(!allowed(c,m==='POST'?a:null,payload,u))return reply(res,403,{error:'Fictional contact required',message:'Use the fictional contact assigned to this browser. Reload the QA page if test details are missing.'});
-      const mock=m==='POST'?capture(a,payload,c):null;
-      if(mock){
-        captureFile=path.join(cfg.directory,crypto.createHash('sha256').update(mock[0]+':'+mock[1]).digest('hex'));
-        field=mock[2];purge(captureFile);
+      if(m==='POST'&&!u.search&&(a==='registration-start'||a==='registration-contacts')&&
+         Object.keys(payload).length===2&&Object.hasOwn(payload,'email')&&Object.hasOwn(payload,'phone')){
+        const message=claimContacts(owners,c,payload);
+        if(message)return reply(res,422,{error:'TEST_CONTACT_INVALID',message});
       }
+      if(!allowed(c,m==='POST'?a:null,payload,u))return reply(res,403,{error:'Fictional contact required',message:'Use a test contact saved in this browser. To use different details, save them in New account first.'});
+      const mocks=m==='POST'?capture(a,payload,c):[];
+      captureFiles=mocks.map(([channel,target])=>path.join(cfg.directory,crypto.createHash('sha256').update(channel+':'+target).digest('hex')));
+      field=mocks[0]?.[2];
+      for(const filename of captureFiles)purge(filename);
       const got=await forward(u,m,body,req.headers,c.jar,ca);
       storeCookies(c.jar,got.headers['set-cookie']);
       if(got.status===401&&got.headers['www-authenticate'])return reply(res,502,{error:'Private QA fixture not available'});
-      if(captureFile&&got.status>=200&&got.status<300){
-        const code=readCode(captureFile);
-        if(code){res.setHeader('X-CampusPool-QA-Code',code);res.setHeader('X-CampusPool-QA-Field',field);}
+      if(captureFiles.length&&got.status>=200&&got.status<300){
+        const codes=captureFiles.map(readCode).filter(Boolean);
+        if(codes.length===1){res.setHeader('X-CampusPool-QA-Code',codes[0]);res.setHeader('X-CampusPool-QA-Field',field);}
       }
       for(const name of ['content-type','retry-after'])if(got.headers[name])res.setHeader(name,got.headers[name]);
       if(m==='POST'&&auth.has(a)&&got.status===429)
@@ -212,7 +249,7 @@ function start(cfg){
       if(!res.headersSent)reply(res,502,{error:'QA fixture could not complete this request'});
       else res.end();
     }finally{
-      if(captureFile){try{purge(captureFile);}catch{}}
+      for(const filename of captureFiles){try{purge(filename);}catch{}}
       if(locked)c.busy=false;
     }
   });
