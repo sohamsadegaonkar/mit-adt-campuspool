@@ -1,5 +1,9 @@
 # CampusPool — prioritized next steps and ownership
 
+## QA signup dismissal and account readback
+
+S1: verify the [separate QA draft](tasks/2026-12-14-qa-signup-dismissal-saving.md) in GitHub, then send S2 the exact revision. Confirm the same saved account after logout and fresh login. Do not change production storage, verification rules, or roll out from a draft.
+
 ## Next review: synthetic QA fare/map candidate
 
 S2: review [CP-RIDE-QA-FIX r1](tasks/2026-12-10-qa-fare-map-fixes.md) against the pinned QA baseline and confirm nonblocking invalid estimates, valid prices, and all Leaflet presets. After exact review, S1 can prepare the separately gated hosted synthetic rerun; no wider QA, merge, or release from this branch.

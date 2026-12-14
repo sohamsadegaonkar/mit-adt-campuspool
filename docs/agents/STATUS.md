@@ -1,5 +1,9 @@
 # CampusPool — current engineering status
 
+## 2026-12-14 UTC: QA signup feedback
+
+The live synthetic preview remains `00506f420af826eae4cf951d87636a4a3f972288` with the verified compact picker. A [separate draft](tasks/2026-12-14-qa-signup-dismissal-saving.md) prevents accidental signup dismissal and checks account saving in the disposable PostgreSQL environment. No live deployment or auth backend changes.
+
 ## 2026-12-10 UTC: CampusPool synthetic QA fare/map candidate
 
 [CP-RIDE-QA-FIX r1](tasks/2026-12-10-qa-fare-map-fixes.md) fixes invalid fare comparisons and city shortcuts in a local candidate based on the current synthetic QA tree. Four Chromium browser regressions and eleven gateway/session contracts passed. This is not the hosted revision; S2 review and any separately authorized hosted verification are pending. Main, ordinary staging, Flutter and production were not changed. Release remains on hold.
