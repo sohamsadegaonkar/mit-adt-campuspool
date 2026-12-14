@@ -1,0 +1,50 @@
+name: Synthetic picker layout browser
+on:
+  pull_request:
+    branches:
+      - s1/qa-only-runtime-dec09
+    paths:
+      - '.github/workflows/synthetic-picker-layout.yml'
+      - 'e2e/synthetic-picker-layout.cjs'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install isolated Chromium runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cp-pw" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/cp-pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build the exact synthetic preview runtime
+        run: docker build --file ops/qa-preview/Dockerfile --tag campuspool-picker-fixture .
+      - name: Start isolated QA runtime on loopback and verify in Chromium
+        env:
+          CP_PICKER_ORIGIN: http://127.0.0.1:44180
+          CP_PICKER_ARTIFACTS: ${{ runner.temp }}/cp-picker-evidence
+        run: |
+          docker run -d --rm --name campuspool-picker-ci --network host --cap-drop=ALL --security-opt=no-new-privileges --entrypoint /usr/bin/env campuspool-picker-fixture -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/17/bin HOME=/home/campusqa CP_QA_TEST_ONLY=YES CP_QA_PROFILE=local CP_QA_PORT=44180 /usr/bin/tini -- /bin/bash /app/ops/qa-preview/launch.sh
+          for n in $(seq 1 90); do
+            curl --noproxy '*' -fsS --connect-timeout 1 --max-time 2 "$CP_PICKER_ORIGIN/healthz" > "$RUNNER_TEMP/cp-health.json" 2>/dev/null && break
+            if ! docker inspect -f '{{.State.Running}}' campuspool-picker-ci 2>/dev/null | grep -qx true; then exit 1; fi
+            sleep 1
+          done
+          node -e 'const h=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));if(h.qa!==true||h.syntheticOnly!==true)process.exit(1)' "$RUNNER_TEMP/cp-health.json"
+          NODE_PATH="$RUNNER_TEMP/cp-pw/node_modules" node e2e/synthetic-picker-layout.cjs
+      - name: Save scoped picker screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-picker-layout
+          path: ${{ runner.temp }}/cp-picker-evidence/*.png
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop disposable QA container
+        if: always()
+        run: |
+          docker logs --tail 12 campuspool-picker-ci 2>/dev/null || true
+          docker stop -t 8 campuspool-picker-ci 2>/dev/null || true

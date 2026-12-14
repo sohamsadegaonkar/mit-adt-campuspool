@@ -133,7 +133,7 @@
     byId('mobilityPlaceQuery').value='';
     byId('mobilityPlaceResults').replaceChildren();
     renderEditor();
-    if(restore)trigger?.focus({preventScroll:true});
+    if(restore)trigger?.focus();
   }
   function clearLocations(){
     state.confirmed={Pickup:null,Dropoff:null};
@@ -326,6 +326,8 @@
       btn.setAttribute('aria-expanded',String(state.mode===end));
     }
     byId('mobilityPlaceEditor').hidden=!active;
+    const selectionFooter=byId('mobilitySelectionFooter');
+    if(selectionFooter)selectionFooter.hidden=!active;
     byId('mobilityMapIntro').hidden=active;
     byId('mobilityMapTools').hidden=!active;
     byId('mobilityMap').hidden=!active||state.minimized||!state.map;
@@ -369,7 +371,7 @@
       btn.addEventListener('click',()=>{
         setPending(place,true);
         renderPlaceResults();
-        byId('mobilityConfirmPlace').focus({preventScroll:true});
+        byId('mobilityConfirmPlace').focus();
       });
       host.append(btn);
     }

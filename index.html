@@ -411,25 +411,15 @@
         <p id="mobilityStatus" role="status" aria-live="polite" class="cp-atlas-status"></p>
         <form id="mobilityIntentForm">
           <div class="cp-atlas-grid">
-            <section class="cp-atlas-controls" aria-label="Choose your ride locations">
-              <div class="cp-endpoints">
-                <div><span class="cp-ride-kicker">PICKUP</span><strong id="mobilityPickupSummary" aria-live="polite">Not selected</strong><button id="mobilityPickPickup" type="button" aria-controls="mobilityMapArea" aria-expanded="false">Choose pickup</button></div>
-                <div><span class="cp-ride-kicker">DROP-OFF</span><strong id="mobilityDropoffSummary" aria-live="polite">Not selected</strong><button id="mobilityPickDropoff" type="button" aria-controls="mobilityMapArea" aria-expanded="false">Choose drop-off</button></div>
-              </div>
-              <div id="mobilityPlaceEditor" hidden>
-                <label for="mobilityPlaceQuery" class="cp-ride-label">Search landmark or address</label>
-                <div class="cp-place-search"><svg class="cp-icon" aria-hidden="true"><use href="#cp-search"></use></svg><input id="mobilityPlaceQuery" type="search" maxlength="80" autocomplete="off" placeholder="Try ‘Loni’ or ‘Peace Dome’" aria-controls="mobilityPlaceResults"></div>
-                <p class="cp-muted-note">Suggestions cover mapped Pune landmarks. For other addresses, select the point on the map.</p>
-                <div id="mobilityPlaceResults" class="cp-place-results" aria-label="Place suggestions"></div>
-                <div class="cp-active-place">
-                  <span class="cp-address-pin"><svg class="cp-icon" aria-hidden="true"><use href="#cp-pin"></use></svg></span>
-                  <span><span class="cp-ride-kicker">SELECTED ADDRESS</span><strong id="mobilitySelectedPlace" role="status">No place selected</strong></span>
-                </div>
-                <div class="cp-picker-actions">
-                  <button id="mobilityConfirmPlace" type="button" class="cp-ride-primary" disabled>Confirm location</button>
-                  <button id="mobilityCancelPlace" type="button" class="cp-ride-quiet">Cancel</button>
-                </div>
-              </div>
+            <div class="cp-endpoints" role="group" aria-label="Ride endpoints">
+              <div><span class="cp-ride-kicker">PICKUP</span><strong id="mobilityPickupSummary" aria-live="polite">Not selected</strong><button id="mobilityPickPickup" type="button" aria-controls="mobilityPlaceEditor mobilityMapArea mobilitySelectionFooter" aria-expanded="false">Choose pickup</button></div>
+              <div><span class="cp-ride-kicker">DROP-OFF</span><strong id="mobilityDropoffSummary" aria-live="polite">Not selected</strong><button id="mobilityPickDropoff" type="button" aria-controls="mobilityPlaceEditor mobilityMapArea mobilitySelectionFooter" aria-expanded="false">Choose drop-off</button></div>
+            </div>
+            <section id="mobilityPlaceEditor" class="cp-atlas-controls" aria-label="Search for a location" hidden>
+              <label for="mobilityPlaceQuery" class="cp-ride-label">Search landmark or address</label>
+              <div class="cp-place-search"><svg class="cp-icon" aria-hidden="true"><use href="#cp-search"></use></svg><input id="mobilityPlaceQuery" type="search" maxlength="80" autocomplete="off" placeholder="Try ‘Loni’ or ‘Peace Dome’" aria-controls="mobilityPlaceResults"></div>
+              <p class="cp-muted-note">Suggestions cover mapped Pune landmarks. For other addresses, select the point on the map.</p>
+              <div id="mobilityPlaceResults" class="cp-place-results" aria-label="Place suggestions"></div>
             </section>
             <section id="mobilityMapArea" class="cp-atlas-maparea" aria-label="Pune map">
               <div id="mobilityMapIntro" class="cp-atlas-intro"><svg class="cp-icon" aria-hidden="true"><use href="#cp-map"></use></svg><p>Pune, Maharashtra</p><span>Choose pickup or drop-off to open the map.</span></div>
@@ -440,6 +430,16 @@
               </div>
               <div id="mobilityMap" hidden class="ride-picker-map" aria-label="Pune map" aria-description="Scroll over the map or pinch to zoom. With keyboard focus, use plus or minus. Use map centre to select after panning."></div>
               <p id="mobilityMapProblem" class="cp-atlas-status" role="status" hidden></p>
+            </section>
+            <section id="mobilitySelectionFooter" class="cp-atlas-selection" aria-label="Review selected location" hidden>
+              <div class="cp-active-place">
+                <span class="cp-address-pin"><svg class="cp-icon" aria-hidden="true"><use href="#cp-pin"></use></svg></span>
+                <span><span class="cp-ride-kicker">SELECTED ADDRESS</span><strong id="mobilitySelectedPlace" role="status">No place selected</strong></span>
+              </div>
+              <div class="cp-picker-actions">
+                <button id="mobilityConfirmPlace" type="button" class="cp-ride-primary" disabled>Confirm location</button>
+                <button id="mobilityCancelPlace" type="button" class="cp-ride-quiet">Cancel</button>
+              </div>
             </section>
           </div>
           <input id="mobilityPickupLat" type="hidden">

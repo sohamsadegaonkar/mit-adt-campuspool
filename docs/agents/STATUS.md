@@ -1,5 +1,9 @@
 # CampusPool — current engineering status
 
+## 2026-12-14 UTC: Synthetic preview and separate picker draft
+
+The verified synthetic preview runs `1af5d67989b3d2d495b699a269033bff942e9893` (Render `dep-dcfsj2etlv9c73elukng`). The [mobile picker layout](tasks/2026-12-14-mobile-picker-layout.md) is an unmerged draft with [passing scoped browser checks](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/49274106294/job/151599634494) at `a74ffe88bbfbeab306550bf27a2da010f239e542`. No broader ride QA, physical-device sign-off, layout deployment or production change.
+
 ## 2026-12-10 UTC: CampusPool synthetic QA fare/map candidate
 
 [CP-RIDE-QA-FIX r1](tasks/2026-12-10-qa-fare-map-fixes.md) fixes invalid fare comparisons and city shortcuts in a local candidate based on the current synthetic QA tree. Four Chromium browser regressions and eleven gateway/session contracts passed. This is not the hosted revision; S2 review and any separately authorized hosted verification are pending. Main, ordinary staging, Flutter and production were not changed. Release remains on hold.
