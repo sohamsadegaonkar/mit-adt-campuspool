@@ -1,0 +1,53 @@
+# Task: Compact mobile pickup and drop-off picker
+
+- **Task ID / file:** `2026-12-14-mobile-picker-layout.md`
+- **Status:** in progress, draft candidate only
+- **Agent / owner:** S1; exact-revision reviewer S2
+- **Last updated:** 2026-12-14 UTC
+- **Baseline:** `s1/qa-only-runtime-dec09@1af5d67989b3d2d495b699a269033bff942e9893`; synthetic preview only
+- **Scope:** Web picker markup, layout and focus. No changes to Leaflet selection or zoom, lookup, ride/request API, auth, data, Flutter, or live configuration.
+- **Dependencies / related tasks:** Accepted synthetic signup build, existing Pune archive and disposable QA runner.
+
+## Goal and acceptance criteria
+
+Show a compact endpoint row, search above the map, and the selected address next to one Confirm action on narrow screens. Keep long labels readable, preserve both map sizes and the selected address when minimized, and match tab order to the workflow. Confirm each endpoint independently and retain exact coordinates and save/cancel behavior.
+
+## Current state (verified vs assumed)
+
+Pinned baseline source puts the map ahead of two large endpoint cards at narrow widths. The unchanged mobility job reports 27 failures, including references to removed arrow selectors. It has not qualified the new picker. The base synthetic signup is live; the layout changes in this branch are not.
+
+## Plan
+
+1. Keep endpoint, search, map and review in document order with existing picker callbacks.
+2. Exercise the exact synthetic image in a disposable GitHub Actions browser; control lookup outcomes only inside the test browser.
+3. Send S2 the exact PR head and run. No shared deployment from this PR without separate gates.
+
+## Progress log
+
+- 2026-12-14 UTC: separated search from the address panel, compacted endpoint actions and normal mobile map height, and made focus return visible. Added focused browser coverage that does not depend on obsolete direction controls.
+
+## Verification
+
+| Test/check | Environment and evidence | Result / limitations |
+|---|---|---|
+| Search order, compact 360/390 pixels and desktop layout; keyboard focus | Synthetic picker layout browser in GitHub Actions | pending |
+| Search, minimize, cancel, asynchronous labels, stale response, exact coordinates and synthetic save/readback/cleanup | Same job, loopback disposable instance | pending |
+| Physical phone, soft keyboard occlusion, broader mobility and release | Outside draft check | not run / not cleared |
+
+## Risks and decisions
+
+The synthetic preview keeps fictional identities and no-send providers. The runner takes no service secrets and denies off-origin browser calls. Width checks are not real phone gestures.
+
+## Next steps — exact handoff
+
+1. **Next action:** Inspect the focused browser job for this draft head; fix issues and send S2 the pinned revision. Carry forward the separate mobility suite gap without restoring obsolete arrows or removing meaningful assertions.
+2. **Who may do it:** S1 for this draft; S2 for desk review only.
+3. **Prerequisites and blockers:** scoped CI and exact review; separate approval before any preview update.
+4. **Expected evidence:** exact commit, browser assertions and scoped screenshots.
+5. **Production impact:** none. Close the draft to abandon it; no runtime rollback is needed.
+
+## Links and files changed
+
+- Branch: `s1/mobile-picker-layout-dec14`, based on `s1/qa-only-runtime-dec09`.
+- `index.html`, `campuspool.css`, `mobility-ui.js`, `e2e/synthetic-picker-layout.cjs`, `.github/workflows/synthetic-picker-layout.yml`.
+- Last verified synthetic deployment baseline: `1af5d67989b3d2d495b699a269033bff942e9893`.
