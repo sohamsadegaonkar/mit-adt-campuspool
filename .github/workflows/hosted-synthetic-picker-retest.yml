@@ -1,0 +1,36 @@
+name: Hosted synthetic picker retest
+on:
+  pull_request:
+    branches:
+      - s1/qa-only-runtime-dec09
+    paths:
+      - '.github/workflows/hosted-synthetic-picker-retest.yml'
+      - 'e2e/hosted-synthetic-picker-retest.cjs'
+permissions:
+  contents: read
+jobs:
+  retest:
+    if: github.head_ref == 's1/qa-picker-hosted-evidence-dec14'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Chromium in the single-use runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cp-pw" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/cp-pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Check the actual HTTPS synthetic preview
+        env:
+          CP_PICKER_ARTIFACTS: ${{ runner.temp }}/cp-picker-hosted-evidence
+        run: |
+          NODE_PATH="$RUNNER_TEMP/cp-pw/node_modules" node e2e/hosted-synthetic-picker-retest.cjs
+      - name: Save isolated picker screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hosted-synthetic-picker-retest
+          path: ${{ runner.temp }}/cp-picker-hosted-evidence/*.png
+          retention-days: 7
+          if-no-files-found: ignore
