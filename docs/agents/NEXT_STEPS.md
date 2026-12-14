@@ -2,7 +2,7 @@
 
 ## QA signup dismissal and account readback
 
-S1: verify the [separate QA draft](tasks/2026-12-14-qa-signup-dismissal-saving.md) in GitHub, then send S2 the exact revision. Confirm the same saved account after logout and fresh login. Do not change production storage, verification rules, or roll out from a draft.
+S2: review the [separate QA draft](tasks/2026-12-14-qa-signup-dismissal-saving.md) and [passing exact browser check](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/49285325674/job/151638367960), including persisted profile after logout and fresh login. Do not change production storage, verification rules, or roll out from a draft.
 
 ## Next review: synthetic QA fare/map candidate
 

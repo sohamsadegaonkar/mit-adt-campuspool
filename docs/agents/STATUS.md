@@ -2,7 +2,7 @@
 
 ## 2026-12-14 UTC: QA signup feedback
 
-The live synthetic preview remains `00506f420af826eae4cf951d87636a4a3f972288` with the verified compact picker. A [separate draft](tasks/2026-12-14-qa-signup-dismissal-saving.md) prevents accidental signup dismissal and checks account saving in the disposable PostgreSQL environment. No live deployment or auth backend changes.
+The live synthetic preview remains `00506f420af826eae4cf951d87636a4a3f972288` with the verified compact picker. A [separate draft](tasks/2026-12-14-qa-signup-dismissal-saving.md) prevents accidental signup dismissal. [Focused browser CI](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/49285325674/job/151638367960) verified two fictional accounts and persisted profile readback in disposable PostgreSQL. No live deployment or auth backend changes.
 
 ## 2026-12-10 UTC: CampusPool synthetic QA fare/map candidate
 
