@@ -125,9 +125,9 @@ async function signIn(c,mobile,data){
   let checks=0;
   p.on('request',r=>{if(r.url()===auth('verify-email-otp')&&r.method()==='POST')checks++;});
   const started=await clickAndWait(p,'proceedToLoginOtpBtn','login-request');
-  assert.equal(started.status(),200);
+  assert.equal(started.status(),200,'sign-in lookup accepted the saved test identifier');
   assert.ok(Object.hasOwn(started.headers(),'x-campuspool-qa-code'));
-  assert.equal((await verification).status(),200);
+  assert.equal((await verification).status(),200,'automatic sign-in verified the saved test identifier');
   await q(p,'authModal').waitFor({state:'hidden'});
   sameProfile(await liveUser(p,true),data.expected,data.user.id);
   assert.equal(checks,1,'only one automatic sign-in verification');

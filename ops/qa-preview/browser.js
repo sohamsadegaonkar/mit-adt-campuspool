@@ -188,7 +188,7 @@
         noCode?(button?.disabled?'No code is ready yet. Wait for the timer, then choose Try again. No email was sent.':
           'No code is ready yet. Choose Try again, or go back if you need to create a test account. No email was sent.'):
         loginCodeFilled?'Code filled automatically. Signing you in…':'Waiting for your test code. It will fill in below automatically.');
-      say(target?.previousElementSibling,'Sign-in email');
+      say(target?.previousElementSibling,'Sign-in contact');
       say(target?.parentElement?.querySelector('p'),'Preview only. No email is sent and there’s nothing to type.');
       say(button,'Try again');
       if(timer?.previousSibling?.nodeType===Node.TEXT_NODE&&timer.previousSibling.textContent!=='Try again in: '){

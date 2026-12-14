@@ -56,11 +56,14 @@ function matches(c,k,v){
 }
 function allowed(c,a,b,u){
   if(u.searchParams.getAll('email').some(x=>!matches(c,'email',x))) return false;
-  for(const [k,type] of [['email','email'],['phone','phone'],['identifier','any'],['target','any']]){
+  // The existing login UI calls this field "email" even when the person
+  // entered their verified phone. Signup remains email-only at that route.
+  const emailType=a==='verify-email-otp'&&b.isLoginFlow===true?'any':'email';
+  for(const [k,type] of [['email',emailType],['phone','phone'],['identifier','any'],['target','any']]){
     if(Object.hasOwn(b,k)&&!matches(c,type,b[k])) return false;
   }
   if(a==='registration-start'||a==='registration-contacts') return matches(c,'email',b.email)&&matches(c,'phone',b.phone);
-  if(['send-email-otp','verify-email-otp'].includes(a)) return matches(c,'email',b.email);
+  if(['send-email-otp','verify-email-otp'].includes(a)) return matches(c,emailType,b.email);
   if(['send-phone-otp','verify-phone-otp'].includes(a)) return matches(c,'phone',b.phone);
   if(a?.startsWith('registration-recovery-')) return ['email','sms'].includes(b.channel)&&matches(c,b.channel==='email'?'email':'phone',b.target);
   if(a==='login-request') return matches(c,'any',b.identifier??b.email??b.phone);
