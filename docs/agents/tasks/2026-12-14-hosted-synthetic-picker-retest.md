@@ -13,6 +13,8 @@ Approve only the dedicated synthetic preview. Verify 360/390 and desktop layout,
 
 The focused disposable browser pass at [job 151599634494](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/49274106294/job/151599634494) supports source equivalence but is not a hosted browser result. The retest only uses the canonical synthetic HTTPS target and waits for synthetic-only health plus the pinned CSS before making any write. Readiness polling is GET-only and bounded. Deny off-origin browser requests, verify automatic no-send signup, use public landmarks for a single fictional request, cancel and recheck absence. Upload only the picker crop without identity data.
 
+First hosted run 49277973985 made zero writes because its verification request did not prove the served CSS. The follow-up observes the stylesheet loaded by Chromium, compares the Git blob to the signed checkout and logs safe response status and digest diagnostics. The gate stays mandatory.
+
 ## Next steps
 
 1. S1 checks the exact hosted job and Render deploy status before delivering the URL.

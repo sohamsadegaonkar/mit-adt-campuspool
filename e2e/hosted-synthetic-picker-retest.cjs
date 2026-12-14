@@ -11,30 +11,46 @@ function blobId(bytes) {
   return crypto.createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
 }
 async function verifySyntheticSurface(p) {
-  const deadline=Date.now()+5*60_000;
-  let phase='awaiting HTTPS health';
+  const checkout=blobId(fs.readFileSync(path.join(__dirname,'..','campuspool.css')));
+  assert.equal(checkout,approvedCss,'checkout must match the approved runtime');
+  const deadline=Date.now()+75_000;
+  let last='waiting for synthetic health';
   while(Date.now()<deadline){
     try {
-      const health=await p.request.get(origin+'/healthz',{maxRedirects:0,timeout:12000});
-      if(health.status()!==200)throw Error('health not ready');
+      const health=await p.request.get(origin+'/healthz',{maxRedirects:0,timeout:10000});
+      last='health HTTP '+health.status();
+      if(health.status()!==200)throw Error('health');
       const state=await health.json();
-      if(state.qa!==true||state.syntheticOnly!==true)throw Error('not an eligible target');
-      phase='awaiting exact published CSS';
-      const loaded=await p.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:15000});
-      if(loaded?.status()!==200||new URL(p.url()).origin!==origin)throw Error('preview not available');
-      const css=await p.request.get(origin+'/campuspool.css',{maxRedirects:0,timeout:12000,headers:{'Cache-Control':'no-cache'}});
-      if(css.status()===200&&blobId(await css.body())===approvedCss){
-        assert.equal(await p.getByText('Start test signup',{exact:true}).count(),0);
-        assert.equal(await q(p,'mobilitySelectionFooter').count(),1);
-        console.log('PASS HTTPS synthetic-only health and exact served CSS blob '+approvedCss);
-        return;
-      }
-    } catch {
-      // Exact healthy synthetic version still required; GET-only and bounded.
+      last='health synthetic-only: '+(state.qa===true&&state.syntheticOnly===true);
+      if(state.qa!==true||state.syntheticOnly!==true)throw Error('wrong target');
+      const stylesheet=p.waitForResponse(response=>{
+        const url=new URL(response.url());
+        return url.origin===origin&&url.pathname==='/campuspool.css';
+      },{timeout:14000}).catch(()=>null);
+      const page=await p.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:15000});
+      last='page HTTP '+(page?.status()??'no response');
+      if(page?.status()!==200||new URL(p.url()).origin!==origin)throw Error('page');
+      const css=await stylesheet;
+      if(!css){last+='; no linked stylesheet response';throw Error('stylesheet');}
+      last+='; stylesheet HTTP '+css.status();
+      if(css.status()!==200)throw Error('stylesheet status');
+      const bytes=await css.body();
+      const served=blobId(bytes);
+      last+='; '+bytes.length+' bytes; git blob '+served;
+      if(served!==approvedCss)throw Error('stylesheet digest');
+      const footers=await q(p,'mobilitySelectionFooter').count();
+      const old=await p.getByText('Start test signup',{exact:true}).count();
+      last+='; '+footers+' selection panels; '+old+' legacy entries';
+      if(footers!==1||old!==0)throw Error('unexpected document');
+      console.log('PASS HTTPS synthetic-only health and exact linked CSS blob '+approvedCss);
+      return;
+    }catch(err){
+      // Only fixed category and non-sensitive transport evidence go to public logs.
+      console.log('Read-only readiness: '+last+'; '+err.name);
     }
-    await new Promise(resolve=>setTimeout(resolve,15000));
+    await new Promise(resolve=>setTimeout(resolve,12000));
   }
-  throw Error('No hosted test writes: '+phase+' for the approved revision');
+  throw Error('No hosted test writes: '+last);
 }
 const q = (page,id) => page.locator('#'+id);
 const clickResponse = async (page,id,pathname) => {
