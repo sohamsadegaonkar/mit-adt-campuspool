@@ -10,47 +10,47 @@ const approvedCss = '0c2b656ea717948e11ff39594e903bcf6a37fcae';
 function blobId(bytes) {
   return crypto.createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
 }
+async function reportResponse(label,r) {
+  if(!r){console.log(label+': no response');return null;}
+  const headers=r.headers();
+  const cache = Object.fromEntries(['age','cache-control','cf-cache-status','x-cache'].filter(k=>k in headers).map(k=>[k,headers[k]]));
+  const bytes=await r.body();
+  const shape = label.includes('document')?{picker:bytes.includes(Buffer.from('id="mobilitySelectionFooter"'))}:{};
+  const receipt={status:r.status(),size:bytes.length,blob:blobId(bytes),...cache,...shape};
+  console.log(label+': '+JSON.stringify(receipt));
+  return receipt;
+}
 async function verifySyntheticSurface(p) {
   const checkout=blobId(fs.readFileSync(path.join(__dirname,'..','campuspool.css')));
-  assert.equal(checkout,approvedCss,'checkout must match the approved runtime');
-  const deadline=Date.now()+75_000;
-  let last='waiting for synthetic health';
-  while(Date.now()<deadline){
-    try {
-      const health=await p.request.get(origin+'/healthz',{maxRedirects:0,timeout:10000});
-      last='health HTTP '+health.status();
-      if(health.status()!==200)throw Error('health');
-      const state=await health.json();
-      last='health synthetic-only: '+(state.qa===true&&state.syntheticOnly===true);
-      if(state.qa!==true||state.syntheticOnly!==true)throw Error('wrong target');
-      const stylesheet=p.waitForResponse(response=>{
-        const url=new URL(response.url());
-        return url.origin===origin&&url.pathname==='/campuspool.css';
-      },{timeout:14000}).catch(()=>null);
-      const page=await p.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:15000});
-      last='page HTTP '+(page?.status()??'no response');
-      if(page?.status()!==200||new URL(p.url()).origin!==origin)throw Error('page');
-      const css=await stylesheet;
-      if(!css){last+='; no linked stylesheet response';throw Error('stylesheet');}
-      last+='; stylesheet HTTP '+css.status();
-      if(css.status()!==200)throw Error('stylesheet status');
-      const bytes=await css.body();
-      const served=blobId(bytes);
-      last+='; '+bytes.length+' bytes; git blob '+served;
-      if(served!==approvedCss)throw Error('stylesheet digest');
-      const footers=await q(p,'mobilitySelectionFooter').count();
-      const old=await p.getByText('Start test signup',{exact:true}).count();
-      last+='; '+footers+' selection panels; '+old+' legacy entries';
-      if(footers!==1||old!==0)throw Error('unexpected document');
-      console.log('PASS HTTPS synthetic-only health and exact linked CSS blob '+approvedCss);
-      return;
-    }catch(err){
-      // Only fixed category and non-sensitive transport evidence go to public logs.
-      console.log('Read-only readiness: '+last+'; '+err.name);
+  assert.equal(checkout,approvedCss,'checkout must match approved runtime');
+  const health=await p.request.get(origin+'/healthz',{maxRedirects:0,timeout:12000});
+  assert.equal(health.status(),200);
+  const state=await health.json();
+  assert.ok(state.qa===true&&state.syntheticOnly===true,'only the synthetic preview may be used');
+  const cssWait=p.waitForResponse(response=>{
+    const url=new URL(response.url());
+    return url.origin===origin&&url.pathname==='/campuspool.css';
+  },{timeout:20000}).catch(()=>null);
+  const nav=await p.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:30000});
+  const navState=await reportResponse('canonical document',nav);
+  const cssState=await reportResponse('canonical stylesheet',await cssWait);
+  if(navState?.status!==200||navState?.picker!==true||cssState?.status!==200||cssState?.blob!==approvedCss){
+    // Read-only diagnostic of response variation. Never use the diagnostic URL
+    // as the real acceptance surface; no signup or request follows a mismatch.
+    const opts={maxRedirects:0,timeout:12000,headers:{'Cache-Control':'no-cache, no-store','Pragma':'no-cache'}};
+    const salt='cp-picker-proof-'+approvedCss.slice(0,10)+'-'+Date.now();
+    for(const [label,route] of [
+      ['request stylesheet','/campuspool.css'],
+      ['cache-busted stylesheet','/campuspool.css?proof='+salt],
+      ['cache-busted document','/?proof='+salt],
+      ['cache-busted picker script','/mobility-ui.js?proof='+salt]
+    ]){
+      try {await reportResponse(label,await p.request.get(origin+route,opts));}
+      catch(error){console.log(label+' diagnostic: '+error.name);}
     }
-    await new Promise(resolve=>setTimeout(resolve,12000));
+    throw Error('No hosted test writes: canonical document and CSS do not match the published picker');
   }
-  throw Error('No hosted test writes: '+last);
+  console.log('PASS HTTPS synthetic-only health and exact linked CSS blob '+approvedCss);
 }
 const q = (page,id) => page.locator('#'+id);
 const clickResponse = async (page,id,pathname) => {

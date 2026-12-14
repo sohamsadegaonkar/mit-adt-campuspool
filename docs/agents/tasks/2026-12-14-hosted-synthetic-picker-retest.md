@@ -15,6 +15,8 @@ The focused disposable browser pass at [job 151599634494](https://github.com/soh
 
 First hosted run 49277973985 made zero writes because its verification request did not prove the served CSS. The follow-up observes the stylesheet loaded by Chromium, compares the Git blob to the signed checkout and logs safe response status and digest diagnostics. The gate stays mandatory.
 
+The second read-only run 49279302459 recorded actual browser CSS from the previous build (34392 bytes, Git blob `b4011e1d6d4bb17a263900f0179d40c8a455557e`) despite Render reporting the new commit live. No writes. Next diagnostic compares canonical and cache-busted asset responses without accepting a cache-busted substitute for the canonical browser path.
+
 ## Next steps
 
 1. S1 checks the exact hosted job and Render deploy status before delivering the URL.
