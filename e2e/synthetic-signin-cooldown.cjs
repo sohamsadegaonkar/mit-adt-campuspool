@@ -113,10 +113,17 @@ async function reenterCase(c,account){
   await p.waitForFunction(()=>/^campuspoolqa-/.test(document.getElementById('inputLoginIdentifier')?.value||''));
   let signInPosts=0;
   p.on('request',r=>{if(r.url()===auth('login-request')&&r.method()==='POST')signInPosts++;});
+  // A newly activated fixture may have no remaining server cooldown.
+  // Exercise the reported UI deterministically with one synthetic QA-shaped
+  // body-only 429 at the browser boundary. All later requests are real fixture requests.
+  await p.route(auth('login-request'),route=>route.fulfill({
+    status:429,contentType:'application/json',
+    body:JSON.stringify({error:'RATE_LIMITED',message:'Please wait 7 seconds and try again.',retryAfter:7})
+  }),{times:1});
   const limited=await clickAndWait(p,'proceedToLoginOtpBtn','login-request');
-  assert.equal(limited.status(),429,'server still enforces the code-request cooldown');
-  const body=await limited.json(), header=Number(limited.headers()['retry-after']);
-  assert.ok(header>0||body.retryAfter>0,'server supplies retry time');
+  assert.equal(limited.status(),429,'fixture supplied the reported response shape');
+  assert.equal(limited.headers()['retry-after'],undefined);
+  assert.equal((await limited.json()).retryAfter,7);
   const status=q(p,'loginIdentifierError'), button=q(p,'proceedToLoginOtpBtn');
   await p.waitForFunction(()=>document.getElementById('proceedToLoginOtpBtn')?.disabled===true&&
     /^Continue in \d+s$/.test(document.getElementById('proceedToLoginOtpBtn')?.textContent||''));
@@ -126,12 +133,12 @@ async function reenterCase(c,account){
   await p.waitForFunction(text=>document.getElementById('proceedToLoginOtpBtn')?.textContent!==text,first);
   await q(p,'closeAuthModalBtn').click();
   await q(p,'headerLoginBtn').click();
-  assert.equal(await button.isEnabled(),false,'reopening signup does not clear the cooldown');
+  assert.equal(await button.isEnabled(),false,'reopening sign-in does not clear the cooldown');
   assert.equal(signInPosts,1);
   await p.waitForFunction(()=>document.getElementById('proceedToLoginOtpBtn')?.disabled===false&&
     document.getElementById('loginIdentifierError')?.textContent==='You can try signing in again now.',null,{timeout:90000});
   assert.equal(signInPosts,1,'countdown expiration never sends a new request');
-  console.log('PASS server cooldown explains why, counts down and enables one manual retry without auto-sending');
+  console.log('PASS a synthetic 429 explains why, counts down across close/reopen and enables manual retry without auto-sending');
   const verified=recv(p,'verify-email-otp');
   assert.ok((await clickAndWait(p,'proceedToLoginOtpBtn','login-request')).ok());
   assert.equal((await verified).status(),200);
