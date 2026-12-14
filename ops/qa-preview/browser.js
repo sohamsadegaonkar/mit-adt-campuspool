@@ -17,7 +17,7 @@
   const sendButtons={proceedToLoginOtpBtn:'login-request',resendEmailOtpBtn:'login-request',resumeSendEmail:'send-email-otp',resumeSendPhone:'send-phone-otp',resumeRecoverySend:'registration-recovery-request'};
   const fallback='Could not verify automatically. Return to the previous step and try again.';
   let person=null,loading=null,revision=0,activeView=null,status,retry;
-  let signInPause=null,signInTimer=null;
+  let signInPause=null,signInTimer=null,loginCodeFilled=false;
   const signInLimited='Sign-in code requests are temporarily limited.';
   function syncSignInPause(){
     const pane=byId('authSignInView');
@@ -105,6 +105,9 @@
     ++revision;
     pending.clear();
     codeUnavailable.clear();
+    loginCodeFilled=false;
+    const loginCode=byId('inputEmailOtp');
+    if(loginCode?.readOnly)loginCode.value='';
   }
   function currentView(){
     if(!shown(byId('authModal')))return null;
@@ -140,11 +143,21 @@
       ].find(([prefix])=>text.startsWith(prefix));
       if(clean)say(notice,clean[1]);
     }
-    if(shown(byId('authStep2EmailOtp'))){
-      say(byId('emailOtpInboxBanner')?.querySelector('p'),codeUnavailable.has('login')?'No code is ready. If you’re new here, go back and create an account. Otherwise, wait and try again.':'Checking your sign-in. No email is sent in this preview.');
-      const target=byId('emailOtpTargetDisplay');
+    if(view==='login'&&shown(byId('authStep2EmailOtp'))){
+      const banner=byId('emailOtpInboxBanner'), target=byId('emailOtpTargetDisplay');
+      const button=byId('resendEmailOtpBtn'), timer=byId('emailTimerText');
+      const noCode=codeUnavailable.has('login'), failed=shown(byId('emailOtpError'));
+      say(banner?.querySelector('div > span'),'Automatic sign-in');
+      say(banner?.querySelector('p'),failed?'Sign-in didn’t finish. Try again when the button is available, or go back.':
+        noCode?(button?.disabled?'No code is ready yet. Wait for the timer, then choose Try again. No email was sent.':
+          'No code is ready yet. Choose Try again, or go back if you need to create a test account. No email was sent.'):
+        loginCodeFilled?'Code filled automatically. Signing you in…':'Waiting for your test code. It will fill in below automatically.');
       say(target?.previousElementSibling,'Sign-in email');
-      say(target?.parentElement?.querySelector('p'),'The preview fills the code automatically when available.');
+      say(target?.parentElement?.querySelector('p'),'Preview only. No email is sent and there’s nothing to type.');
+      say(button,'Try again');
+      if(timer?.previousSibling?.nodeType===Node.TEXT_NODE&&timer.previousSibling.textContent!=='Try again in: '){
+        timer.previousSibling.textContent='Try again in: ';
+      }
     }
     for(const [group,record] of pending){
       const destination=capture[group];
@@ -161,6 +174,11 @@
       // The ordinary form owns verification and progression. Consume before
       // triggering it so DOM changes and re-renders cannot submit twice.
       pending.delete(group);
+      if(group==='login'){
+        loginCodeFilled=true;
+        const error=byId('emailOtpError');
+        if(error&&!error.classList.contains('hidden'))error.classList.add('hidden');
+      }
       fill(destination.field,record.code);
       say(status,'');
       if(verify)verify.click();
@@ -203,6 +221,7 @@
         for(const [group,entry] of Object.entries(capture))if(entry.route===route){
           pending.delete(group);
           codeUnavailable.add(group);
+          if(group==='login')loginCodeFilled=false;
           fill(entry.field,'');
         }
       }
@@ -225,6 +244,10 @@
       // Never retry on a timer or on re-opening the form.
       for(const [group,entry] of Object.entries(capture))if(entry.route===route){
         pending.delete(group);
+        if(group==='login'){
+          loginCodeFilled=false;
+          codeUnavailable.add(group);
+        }
         fill(entry.field,'');
       }
     }
@@ -257,8 +280,9 @@
       .cp-preview-note p{margin:0}
       #cpPreviewStatus:not(:empty){margin-top:4px}
       #resumeRegistrationView input[readonly],#authSignInView input[readonly]{color:#334155;background:#e2e8f0}
-      #resumeEmailCode,#resumePhoneCode,#resumeVerifyEmail,#resumeVerifyPhone,
-      #inputEmailOtp,#verifyEmailOtpBtn,label[for=inputEmailOtp]{display:none!important}
+      #resumeEmailCode,#resumePhoneCode,#resumeVerifyEmail,#resumeVerifyPhone,#verifyEmailOtpBtn{display:none!important}
+      #inputEmailOtp[readonly]{box-sizing:border-box;min-height:44px;color:#0f172a;background:#e2e8f0;border-color:#94a3b8}
+      #inputEmailOtp[readonly]::placeholder{color:#475569;opacity:1}
     `;
     document.head.append(style);
     const form=byId('authForm');
@@ -277,6 +301,17 @@
       signinId.setAttribute('aria-describedby',((signinId.getAttribute('aria-describedby')||'')+' loginIdentifierError').trim());
     }
     byId('loginIdentifierError')?.setAttribute('role','status');
+    const loginCode=byId('inputEmailOtp');
+    if(loginCode){
+      loginCode.readOnly=true;
+      loginCode.type='password';
+      loginCode.autocomplete='off';
+      loginCode.placeholder='••••••';
+      say(form.querySelector('label[for=inputEmailOtp]'),'Verification code');
+      loginCode.addEventListener('keydown',event=>{
+        if(event.key==='Enter'){event.preventDefault();event.stopImmediatePropagation();}
+      },true);
+    }
 
     const note=document.createElement('div');
     note.className='cp-preview-note';
@@ -346,7 +381,7 @@
       if(/^Seat booked with .+WhatsApp\./.test(toast.textContent))say(toast,'Test seat reserved. View My Bookings to review or cancel.');
       if(/^Ride posted and saved to campus database!/.test(toast.textContent))say(toast,'Test ride published. View My Bookings → As Driver to manage it.');
     }).observe(toast,{childList:true,characterData:true,subtree:true});
-    new MutationObserver(sync).observe(auth,{subtree:true,attributes:true,attributeFilter:['class','hidden','aria-selected','aria-busy'],childList:true,characterData:true});
+    new MutationObserver(sync).observe(auth,{subtree:true,attributes:true,attributeFilter:['class','hidden','disabled','aria-selected','aria-busy'],childList:true,characterData:true});
     sync();
   },{once:true});
 })();
