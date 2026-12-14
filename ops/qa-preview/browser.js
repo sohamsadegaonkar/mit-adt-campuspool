@@ -102,7 +102,7 @@
         const value=input.value.trim().split('@')[0];
         const prefix=/^\+?\d{10,13}$/.test(value)&&!input.value.includes('@')?'':value;
         edited.add(input.id);
-        fill(input,prefix+'@'+suffix);
+        fill(input.id,prefix+'@'+suffix);
         picker.open=false;input.focus();
         try{input.setSelectionRange(prefix.length,prefix.length);}catch{/* Email input appearance retains native validation. */}
       });
