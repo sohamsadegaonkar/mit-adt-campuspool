@@ -1,7 +1,7 @@
 # Task: Compact mobile pickup and drop-off picker
 
 - **Task ID / file:** `2026-12-14-mobile-picker-layout.md`
-- **Status:** in progress, draft candidate only
+- **Status:** in review, draft candidate only
 - **Agent / owner:** S1; exact-revision reviewer S2
 - **Last updated:** 2026-12-14 UTC
 - **Baseline:** `s1/qa-only-runtime-dec09@1af5d67989b3d2d495b699a269033bff942e9893`; synthetic preview only
@@ -32,9 +32,11 @@ Pinned baseline source puts the map ahead of two large endpoint cards at narrow 
 
 | Test/check | Environment and evidence | Result / limitations |
 |---|---|---|
-| Search order, compact 360/390 pixels and desktop layout; keyboard focus | Synthetic picker layout browser in GitHub Actions | pending |
-| Search, minimize, cancel, asynchronous labels, stale response, exact coordinates and synthetic save/readback/cleanup | Same job, loopback disposable instance | pending |
+| Search order, compact 360/390 pixels and desktop layout; keyboard focus | [Synthetic Chromium job](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/49274106294/job/151599634494) | pass; width emulation only |
+| Search, minimize, cancel, asynchronous labels, stale response, exact coordinates and synthetic save/readback/cleanup | Same job, loopback disposable instance | pass; lookup outcomes mocked for determinism; no off-origin calls |
 | Physical phone, soft keyboard occlusion, broader mobility and release | Outside draft check | not run / not cleared |
+
+Tested runtime source `a74ffe88bbfbeab306550bf27a2da010f239e542`; the job checked out GitHub comparison `9800f8c359a418280185de78ff40c77059e75a45`. Runtime and test blobs match. The [scoped screenshots](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/49274106294/artifacts/16744835040) show desktop, compact, and minimized picker states. This evidence update changes documentation only; it does not change the committed runtime or test files.
 
 ## Risks and decisions
 
@@ -42,7 +44,7 @@ The synthetic preview keeps fictional identities and no-send providers. The runn
 
 ## Next steps — exact handoff
 
-1. **Next action:** Inspect the focused browser job for this draft head; fix issues and send S2 the pinned revision. Carry forward the separate mobility suite gap without restoring obsolete arrows or removing meaningful assertions.
+1. **Next action:** S2 reviews the pinned draft and the passing focused browser job. No review of live behavior is implied. Carry forward the separate mobility suite gap without restoring obsolete arrows or removing meaningful assertions.
 2. **Who may do it:** S1 for this draft; S2 for desk review only.
 3. **Prerequisites and blockers:** scoped CI and exact review; separate approval before any preview update.
 4. **Expected evidence:** exact commit, browser assertions and scoped screenshots.

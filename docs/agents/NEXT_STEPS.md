@@ -2,7 +2,7 @@
 
 ## Current synthetic picker review path
 
-S1: finish the exact GitHub Actions browser check on the [mobile layout draft](tasks/2026-12-14-mobile-picker-layout.md), then hand the pinned revision and evidence to S2. The older mobility job still needs current acceptance coverage; keep save/readback assertions without restoring obsolete arrows. No layout deployment or release authority from this draft.
+S2: review the [mobile layout draft](tasks/2026-12-14-mobile-picker-layout.md) against the pinned `a74ffe88bbfbeab306550bf27a2da010f239e542` [scoped browser result](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/49274106294/job/151599634494). The older mobility job still needs current acceptance coverage; keep save/readback assertions without restoring obsolete arrows. No layout deployment or release authority from this draft.
 
 ## Next review: synthetic QA fare/map candidate
 
