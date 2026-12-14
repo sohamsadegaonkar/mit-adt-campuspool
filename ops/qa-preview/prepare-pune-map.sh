@@ -7,8 +7,34 @@ curl -fsSL --retry 2 --max-time 60 \
   https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz -o pmtiles.tar.gz
 echo '3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f  pmtiles.tar.gz' | sha256sum -c -
 tar -xzf pmtiles.tar.gz pmtiles
-timeout 120 ./pmtiles extract https://build.protomaps.com/20261206.pmtiles "$d/output/pune.pmtiles" \
-  --bbox=73.565,18.288,74.230,18.782 --minzoom=8 --maxzoom=15
+# The daily upstream archive can expire. While the accepted synthetic preview
+# still serves this extract, recover that exact immutable snapshot, not a newer
+# map. This is a build-time fetch only. The final SHA-256 is the source of truth.
+recover_pinned_extract() {
+  local folder=$1 start end count status
+  local bytes=20500760 chunk=1048576
+  local preview=https://campuspool-qa-synthetic.onrender.com/__qa/pune.pmtiles
+  : > "$folder/recovered.pmtiles"
+  for ((start=0;start<bytes;start+=chunk)); do
+    end=$((start+chunk-1))
+    if ((end>=bytes)); then end=$((bytes-1)); fi
+    count=$((end-start+1))
+    status=$(curl -fsS --retry 1 --retry-delay 1 --connect-timeout 5 --max-time 18 \
+      -H "Range: bytes=$start-$end" -H 'If-Match: "pune-20261206-ad54a04c"' \
+      --output "$folder/range.part" --write-out '%{http_code}' "$preview") || return 1
+    [[ $status == 206 && $(wc -c < "$folder/range.part") == "$count" ]] || return 1
+    cat "$folder/range.part" >> "$folder/recovered.pmtiles" || return 1
+  done
+  (cd "$folder" && echo 'ad54a04cb29630c8dc388eb6f1faddb0d83de68eeb1c6540a56f7f86b7b7fc96  recovered.pmtiles' | sha256sum -c -) || return 1
+  mv "$folder/recovered.pmtiles" "$d/output/pune.pmtiles" || return 1
+}
+if ! timeout 120 ./pmtiles extract https://build.protomaps.com/20261206.pmtiles "$d/output/pune.pmtiles" \
+  --bbox=73.565,18.288,74.230,18.782 --minzoom=8 --maxzoom=15; then
+  printf '%s\n' 'Recovering the exact pinned Pune extract from the public synthetic preview.'
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  recover_pinned_extract "$scratch" || { printf '%s\n' 'Pinned Pune archive unavailable or checksum mismatch.' >&2; exit 1; }
+fi
 curl -fsSL --retry 2 --max-time 30 https://unpkg.com/protomaps-leaflet@5.0.0/dist/protomaps-leaflet.js -o output/protomaps-leaflet.js
 curl -fsSL --retry 2 --max-time 30 https://unpkg.com/protomaps-leaflet@5.0.0/LICENSE -o output/protomaps-leaflet.LICENSE
 (
