@@ -1,0 +1,29 @@
+name: Hosted synthetic signup retest
+on:
+  pull_request:
+    branches:
+      - s1/qa-only-runtime-dec09
+    paths:
+      - '.github/workflows/hosted-synthetic-signup-retest.yml'
+      - 'e2e/hosted-synthetic-signup-retest.cjs'
+permissions:
+  contents: read
+jobs:
+  retest:
+    if: github.head_ref == 's1/qa-signup-hosted-evidence-dec14'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Chromium in the single-use runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cp-pw" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/cp-pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Check the actual HTTPS synthetic preview
+        run: |
+          NODE_PATH="$RUNNER_TEMP/cp-pw/node_modules" node e2e/hosted-synthetic-signup-retest.cjs
