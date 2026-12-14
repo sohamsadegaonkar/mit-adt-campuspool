@@ -147,7 +147,7 @@
       const banner=byId('emailOtpInboxBanner'), target=byId('emailOtpTargetDisplay');
       const button=byId('resendEmailOtpBtn'), timer=byId('emailTimerText');
       const noCode=codeUnavailable.has('login'), failed=shown(byId('emailOtpError'));
-      say(banner?.querySelector('div > span'),'Automatic sign-in');
+      say(banner?.querySelector(':scope > div > span'),'Automatic sign-in');
       say(banner?.querySelector('p'),failed?'Sign-in didn’t finish. Try again when the button is available, or go back.':
         noCode?(button?.disabled?'No code is ready yet. Wait for the timer, then choose Try again. No email was sent.':
           'No code is ready yet. Choose Try again, or go back if you need to create a test account. No email was sent.'):
@@ -176,6 +176,8 @@
       pending.delete(group);
       if(group==='login'){
         loginCodeFilled=true;
+        // Changing an input's value alone is not a DOM mutation.
+        requestAnimationFrame(sync);
         const error=byId('emailOtpError');
         if(error&&!error.classList.contains('hidden'))error.classList.add('hidden');
       }
