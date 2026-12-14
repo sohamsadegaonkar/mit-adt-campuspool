@@ -26,6 +26,8 @@ Pinned baseline source puts the map ahead of two large endpoint cards at narrow 
 
 - 2026-12-14 UTC: separated search from the address panel, compacted endpoint actions and normal mobile map height, and made focus return visible. Added focused browser coverage that does not depend on obsolete direction controls.
 
+- 2026-12-14 UTC: the first focused run 49273411972 reached the actual picker and failed the compact height assertion. The earlier ID-specific map rule overrode the new classes. The successor scopes the size rules to the existing atlas map ID, keeps the original compact height check and checks the expand/compact toggle.
+
 ## Verification
 
 | Test/check | Environment and evidence | Result / limitations |

@@ -60,7 +60,7 @@ async function layout(page,width) {
   if(width<=450) {
     assert.ok(search.y+search.height<map.y,'search comes before the map');
     assert.ok(map.y+map.height<=review.y,'review follows the map');
-    assert.ok(map.height>=170&&map.height<=240,'compact picker');
+    assert.ok(map.height>=170&&map.height<=240,'compact picker: '+map.height+'px at '+width+'px');
     assert.ok(Math.abs(pick.y-drop.y)<8,'endpoints on one row with short labels');
     const contained = await page.locator('.cp-atlas-grid').evaluate(
       grid=>grid.scrollWidth<=grid.clientWidth+2 && grid.getBoundingClientRect().right<=innerWidth+1
@@ -113,6 +113,12 @@ async function main(){
     await layout(p,1280);
     await screenshot(p,'1280-picker');
     await layout(p,390);
+    const compact=(await map.boundingBox()).height;
+    await q(p,'mobilityMapExpand').click();
+    const expanded=(await map.boundingBox()).height;
+    assert.ok(expanded>=compact+60,'expanded map has meaningful extra room');
+    await q(p,'mobilityMapExpand').click();
+    assert.equal((await map.boundingBox()).height,compact);
     assert.equal(await p.locator('[data-mobility-direction]').count(),0);
     assert.equal(await confirm.isEnabled(),false);
     await pick.focus();

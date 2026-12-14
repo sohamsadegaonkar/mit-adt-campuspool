@@ -396,8 +396,8 @@ body .cp-place-search input{width:100%;min-height:46px;padding:7px 2px;border:0;
 .cp-atlas-intro .cp-icon{height:27px;width:27px}
 .cp-atlas-intro p{margin:0;font-size:17px;font-weight:800}.cp-atlas-intro span{font-size:13px;color:var(--atlas-muted)}
 .cp-atlas-tools{justify-content:flex-end;margin-bottom:7px}
-.cp-atlas-maparea .ride-picker-map{height:clamp(270px,43svh,400px);border-radius:7px;border:1px solid #b9c4af}
-.cp-atlas-expanded .ride-picker-map{height:clamp(400px,65svh,640px)}
+.cp-atlas-maparea #mobilityMap{height:clamp(270px,43svh,400px);border-radius:7px;border:1px solid #b9c4af}
+.cp-atlas-maparea.cp-atlas-expanded #mobilityMap{height:clamp(400px,65svh,640px)}
 .cp-atlas-maparea .leaflet-tile{filter:saturate(.83)}
 .cp-atlas-model{width:34px;height:24px;background:#d8deb1;border:1px solid #365f47;border-radius:60% 60% 5px 5px;box-shadow:3px 4px #16392c88}
 .cp-atlas-model i{display:block;margin:2px 4px 0;height:9px;border-radius:50% 50% 0 0;background:#f5e6ac}
@@ -457,8 +457,8 @@ body #rideRouteModal .ride-route-dialog-actions a:not([hidden]){background:var(-
   .cp-atlas-heading{flex-direction:column}
   .cp-atlas-tools{justify-content:flex-start;gap:5px}
   body .cp-atlas-tools .cp-ride-quiet{min-height:44px;padding-inline:9px;font-size:12px}
-  .cp-atlas-maparea .ride-picker-map{height:clamp(170px,29svh,238px)}
-  .cp-atlas-expanded .ride-picker-map{height:clamp(265px,51svh,400px)}
+  .cp-atlas-maparea #mobilityMap{height:clamp(170px,29svh,238px)}
+  .cp-atlas-maparea.cp-atlas-expanded #mobilityMap{height:clamp(265px,51svh,400px)}
 }
 @media(prefers-reduced-motion:no-preference){
   .cp-atlas-controls .cp-ride-primary,.cp-ride-offer .offer-inline-action { transition:transform .12s,background-color .12s }
