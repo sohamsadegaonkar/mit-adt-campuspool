@@ -1,0 +1,23 @@
+name: Synthetic signup contract
+on:
+  pull_request:
+    branches:
+      - s1/qa-only-runtime-dec09
+    paths:
+      - 'ops/qa-preview/browser.js'
+      - 'ops/qa-preview/gateway.cjs'
+      - 'ops/qa-preview/signup-flow.test.cjs'
+      - '.github/workflows/synthetic-signup-qa.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-signup-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the preview-only signup adapter without network or credentials
+        run: |
+          node --check ops/qa-preview/browser.js
+          node --check ops/qa-preview/gateway.cjs
+          node --test ops/qa-preview/signup-flow.test.cjs

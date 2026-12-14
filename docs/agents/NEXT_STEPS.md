@@ -1,5 +1,9 @@
 # CampusPool — prioritized next steps and ownership
 
+## Next review: Synthetic signup flow
+
+Review the pinned [draft](tasks/2026-12-14-qa-signup-flow.md) and no-network contract; follow with a disposable browser run before any hosted retest. Do not change production, providers or map layout from this task.
+
 ## Next review: synthetic QA fare/map candidate
 
 S2: review [CP-RIDE-QA-FIX r1](tasks/2026-12-10-qa-fare-map-fixes.md) against the pinned QA baseline and confirm nonblocking invalid estimates, valid prices, and all Leaflet presets. After exact review, S1 can prepare the separately gated hosted synthetic rerun; no wider QA, merge, or release from this branch.
