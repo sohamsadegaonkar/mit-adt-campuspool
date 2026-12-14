@@ -17,6 +17,33 @@
   const sendButtons={proceedToLoginOtpBtn:'login-request',resendEmailOtpBtn:'login-request',resumeSendEmail:'send-email-otp',resumeSendPhone:'send-phone-otp',resumeRecoverySend:'registration-recovery-request'};
   const fallback='Could not verify automatically. Return to the previous step and try again.';
   let person=null,loading=null,revision=0,activeView=null,status,retry;
+  let signInPause=null,signInTimer=null;
+  const signInLimited='Sign-in code requests are temporarily limited.';
+  function syncSignInPause(){
+    const pane=byId('authSignInView');
+    const trigger=byId('proceedToLoginOtpBtn');
+    const notice=byId('loginIdentifierError');
+    if(!trigger||!notice)return;
+    const left=signInPause?.until?Math.max(0,Math.ceil((signInPause.until-Date.now())/1000)):0;
+    if(!left&&signInTimer!==null){clearInterval(signInTimer);signInTimer=null;}
+    if(currentView()!=='login'||!shown(pane))return;
+    if(left>0){
+      trigger.dataset.qaLoginPaused='true';
+      if(!trigger.disabled)trigger.disabled=true;
+      say(trigger,'Continue in '+left+'s');
+    }else{
+      if(trigger.dataset.qaLoginPaused){
+        delete trigger.dataset.qaLoginPaused;
+        trigger.disabled=false;
+      }
+      if(!trigger.disabled)say(trigger,'Continue');
+    }
+    if(signInPause){
+      say(notice,left>0?signInLimited+' When the timer ends, select Continue.':
+        signInPause.until?'You can try signing in again now.':signInLimited+' Wait a moment, then select Continue to try again.');
+      notice.classList.remove('hidden');
+    }
+  }
   const normalOpen=window.open.bind(window);
   window.open=(url,...args)=>sameOriginUrl(url)?.origin===location.origin?normalOpen(url,...args):null;
   Object.defineProperty(window,'__campusPoolQADevicePosition',{value:null,writable:false,configurable:false});
@@ -97,8 +124,7 @@
     // The underlying controller clears details during close/switch/reset.
     // Populate only the fictional assignment, before the next ordinary click.
     if(person&&(view==='login'||shown(byId('resumeRegistrationDetails'))))applyPerson();
-    const signIn=byId('proceedToLoginOtpBtn');
-    if(signIn&&!signIn.disabled)say(signIn,'Continue');
+    syncSignInPause();
     say(byId('resumeSendEmail'),'Verify email');
     say(byId('resumeSendPhone'),'Verify mobile');
     const notice=byId('resumeRegistrationNotice');
@@ -144,6 +170,7 @@
     const isAuth=url?.origin===location.origin&&url.pathname.startsWith('/api/auth/');
     const view=isAuth?trackView():null;
     const begun=revision;
+    const signInStart=view==='login'&&shown(byId('authSignInView'));
     const response=await raw(input,init);
     if(url?.origin!==location.origin)return response;
     if(url.pathname==='/api/mobility/intents/cancel'&&response.ok){
@@ -178,9 +205,22 @@
         }
       }
     }else if(response.status===429){
-      const wait=Number(response.headers.get('Retry-After'));
-      if(Number.isInteger(wait)&&wait>0&&wait<=86400)cooldowns.set(route,Date.now()+wait*1000);
-      // No request retry on a timer or on re-opening the form.
+      const header=Number(response.headers.get('Retry-After'));
+      let body;
+      if(route==='login-request'&&signInStart){
+        // The gateway normalizes auth errors; some limiters report seconds
+        // in the JSON body instead of a Retry-After header.
+        try{body=await response.clone().json();}catch{}
+        if(trackView()!==view||begun!==revision)return response;
+      }
+      const wait=Math.max(0,...[header,Number(body?.retryAfter)].filter(n=>Number.isInteger(n)&&n>0&&n<=86400));
+      if(wait)cooldowns.set(route,Date.now()+wait*1000);
+      if(route==='login-request'&&signInStart){
+        signInPause={until:wait?cooldowns.get(route):0,original:typeof body?.message==='string'?body.message:''};
+        syncSignInPause();
+        if(wait&&signInTimer===null)signInTimer=setInterval(syncSignInPause,250);
+      }
+      // Never retry on a timer or on re-opening the form.
       for(const [group,entry] of Object.entries(capture))if(entry.route===route){
         pending.delete(group);
         fill(entry.field,'');
@@ -230,7 +270,11 @@
     say(signin?.querySelector('p'),'Continue with the email shown below.');
     say(signin?.querySelector('label[for=inputLoginIdentifier]'),'Email address');
     const signinId=byId('inputLoginIdentifier');
-    if(signinId)signinId.placeholder='Preparing email…';
+    if(signinId){
+      signinId.placeholder='Preparing email…';
+      signinId.setAttribute('aria-describedby',((signinId.getAttribute('aria-describedby')||'')+' loginIdentifierError').trim());
+    }
+    byId('loginIdentifierError')?.setAttribute('role','status');
 
     const note=document.createElement('div');
     note.className='cp-preview-note';
@@ -261,6 +305,17 @@
       const route=sendButtons[id];
       if(!route&&!['resumeSaveContacts','resumeRecoveryVerify'].includes(id))return;
       const left=Math.ceil(((cooldowns.get(route)||0)-Date.now())/1000);
+      if(id==='proceedToLoginOtpBtn'){
+        if(left>0){
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if(!signInPause)signInPause={until:cooldowns.get(route),original:''};
+          syncSignInPause();
+          if(signInTimer===null)signInTimer=setInterval(syncSignInPause,250);
+          return;
+        }
+        signInPause=null;
+      }
       if(left>0){
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -277,6 +332,9 @@
     getPerson();
     const toast=byId('toastMessage');
     if(toast)new MutationObserver(()=>{
+      if(signInPause?.original&&toast.textContent===signInPause.original){
+        say(toast,signInLimited);
+      }
       if(shown(byId('authStep2EmailOtp'))&&/registered (email|campus)|check (your|its) inbox/i.test(toast.textContent)){
         say(toast,'Continue in the sign-in form.');
       }
