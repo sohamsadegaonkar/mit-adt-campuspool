@@ -12,7 +12,7 @@ jobs:
   retest:
     if: github.head_ref == 's1/qa-picker-hosted-evidence-dec14'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:

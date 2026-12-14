@@ -11,20 +11,30 @@ function blobId(bytes) {
   return crypto.createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
 }
 async function verifySyntheticSurface(p) {
-  const health=await p.request.get(origin+'/healthz',{maxRedirects:0,timeout:30000});
-  assert.equal(health.status(),200);
-  const state=await health.json();
-  assert.ok(state.qa===true && state.syntheticOnly===true,'only the QA surface may be exercised');
-  // Fetch in the same browser context: the gateway requires a fictional case
-  // issued by the opening page. Check the exact Git CSS blob before any writes.
-  assert.equal((await p.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:45000})).status(),200);
-  assert.equal(new URL(p.url()).origin,origin);
-  const css=await p.request.get(origin+'/campuspool.css',{maxRedirects:0,headers:{'Cache-Control':'no-cache'}});
-  assert.equal(css.status(),200);
-  assert.equal(blobId(await css.body()),approvedCss);
-  assert.equal(await p.getByText('Start test signup',{exact:true}).count(),0);
-  assert.equal(await q(p,'mobilitySelectionFooter').count(),1);
-  console.log('PASS HTTPS synthetic-only health and exact served CSS blob '+approvedCss);
+  const deadline=Date.now()+5*60_000;
+  let phase='awaiting HTTPS health';
+  while(Date.now()<deadline){
+    try {
+      const health=await p.request.get(origin+'/healthz',{maxRedirects:0,timeout:12000});
+      if(health.status()!==200)throw Error('health not ready');
+      const state=await health.json();
+      if(state.qa!==true||state.syntheticOnly!==true)throw Error('not an eligible target');
+      phase='awaiting exact published CSS';
+      const loaded=await p.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:15000});
+      if(loaded?.status()!==200||new URL(p.url()).origin!==origin)throw Error('preview not available');
+      const css=await p.request.get(origin+'/campuspool.css',{maxRedirects:0,timeout:12000,headers:{'Cache-Control':'no-cache'}});
+      if(css.status()===200&&blobId(await css.body())===approvedCss){
+        assert.equal(await p.getByText('Start test signup',{exact:true}).count(),0);
+        assert.equal(await q(p,'mobilitySelectionFooter').count(),1);
+        console.log('PASS HTTPS synthetic-only health and exact served CSS blob '+approvedCss);
+        return;
+      }
+    } catch {
+      // Exact healthy synthetic version still required; GET-only and bounded.
+    }
+    await new Promise(resolve=>setTimeout(resolve,15000));
+  }
+  throw Error('No hosted test writes: '+phase+' for the approved revision');
 }
 const q = (page,id) => page.locator('#'+id);
 const clickResponse = async (page,id,pathname) => {
