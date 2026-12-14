@@ -1,5 +1,9 @@
 # CampusPool — current engineering status
 
+## 2026-12-14 UTC: Synthetic signup candidate
+
+[Draft signup changes](tasks/2026-12-14-qa-signup-flow.md) use ordinary auth entry, refill fixtures on return, and preserve throttling with plain retry copy. Draft only; not on the hosted preview.
+
 ## 2026-12-10 UTC: CampusPool synthetic QA fare/map candidate
 
 [CP-RIDE-QA-FIX r1](tasks/2026-12-10-qa-fare-map-fixes.md) fixes invalid fare comparisons and city shortcuts in a local candidate based on the current synthetic QA tree. Four Chromium browser regressions and eleven gateway/session contracts passed. This is not the hosted revision; S2 review and any separately authorized hosted verification are pending. Main, ordinary staging, Flutter and production were not changed. Release remains on hold.

@@ -77,6 +77,15 @@ async function drain(stream,max){
 function reply(res,status,body){
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body));
 }
+// This is a presentation boundary, not a limiter. Preserve the upstream HTTP
+// status/header and the only lockout enum the ordinary form understands.
+function authCooldown(body,header){
+  let original;
+  try{original=JSON.parse(body.toString('utf8'));}catch{}
+  const wait=[header,original?.retryAfter].map(Number).find(n=>Number.isInteger(n)&&n>0&&n<=86400);
+  const message=wait?'Please wait '+wait+' seconds and try again.':'Please wait a moment and try again.';
+  return {error:original?.error==='OTP_LOCKED'?'OTP_LOCKED':'RATE_LIMITED',message,...(wait?{retryAfter:wait}:{})};
+}
 function forward(url,method,body,h,jar,ca){
   return new Promise((resolve,reject)=>{
     const headers={host:'127.0.0.1:4199',authorization:fixtureAuth,'accept-encoding':'identity',
@@ -191,6 +200,8 @@ function start(cfg){
         if(code){res.setHeader('X-CampusPool-QA-Code',code);res.setHeader('X-CampusPool-QA-Field',field);}
       }
       for(const name of ['content-type','retry-after'])if(got.headers[name])res.setHeader(name,got.headers[name]);
+      if(m==='POST'&&auth.has(a)&&got.status===429)
+        return reply(res,429,authCooldown(got.body,got.headers['retry-after']));
       res.statusCode=got.status;
       if(entry&&got.status===200&&got.headers['content-type']?.includes('text/html')){
         return res.end(boundary.html(got.body.toString('utf8')));
@@ -210,4 +221,4 @@ function start(cfg){
   return server;
 }
 if(require.main===module)start(loadConfig(process.env));
-module.exports={loadConfig,allowed,storeCookies,start};
+module.exports={loadConfig,allowed,storeCookies,authCooldown,start};
