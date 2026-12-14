@@ -139,9 +139,20 @@ async function reenterCase(c,account){
     document.getElementById('loginIdentifierError')?.textContent==='You can try signing in again now.',null,{timeout:90000});
   assert.equal(signInPosts,1,'countdown expiration never sends a new request');
   console.log('PASS a synthetic 429 explains why, counts down across close/reopen and enables manual retry without auto-sending');
-  const verified=recv(p,'verify-email-otp');
-  assert.ok((await clickAndWait(p,'proceedToLoginOtpBtn','login-request')).ok());
-  assert.equal((await verified).status(),200);
+  // The intercepted UI response deliberately has a short timer. It does not
+  // replace the fixture's real provider cooldown after registration.
+  const grace=(Number.isInteger(account.cooldown)&&account.cooldown>0&&account.cooldown<=180?Math.max(60,account.cooldown):60)+3;
+  const remaining=account.requestedAt+grace*1000-Date.now();
+  if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));
+  assert.equal(signInPosts,1,'waiting for the fixture never sends another code request');
+  const verified=recv(p,'verify-email-otp').then(value=>({value}),error=>({error}));
+  const retry=await clickAndWait(p,'proceedToLoginOtpBtn','login-request');
+  assert.equal(retry.status(),200,'manual retry reached the ordinary fixture');
+  assert.equal(signInPosts,2,'only the button requested a second sign-in');
+  assert.ok(Object.hasOwn(retry.headers(),'x-campuspool-qa-code'),'fixture supplied a code without sending real messages');
+  const verify=await verified;
+  if(verify.error)throw verify.error;
+  assert.equal(verify.value.status(),200);
   await q(p,'authModal').waitFor({state:'hidden'});
   sameProfile(await liveUser(p,true),account.expected,account.saved.id);
   console.log('PASS after logout, a fresh ordinary sign-in reads the same account ID, contacts, name and department from PostgreSQL');
