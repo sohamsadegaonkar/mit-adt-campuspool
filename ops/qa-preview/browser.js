@@ -7,7 +7,7 @@
   const capture={
     email:{route:'send-email-otp',field:'resumeEmailCode',verify:'resumeVerifyEmail',panel:'resumeRegistrationView'},
     sms:{route:'send-phone-otp',field:'resumePhoneCode',verify:'resumeVerifyPhone',panel:'resumeRegistrationView'},
-    recovery:{route:'registration-recovery-request',field:'resumeRecoveryCode',panel:'resumeRegistrationView'},
+    recovery:{route:'registration-recovery-request',field:'resumeRecoveryCode',panel:'resumeRecovery'},
     login:{route:'login-request',field:'inputEmailOtp',verify:'verifyEmailOtpBtn',panel:'authStep2EmailOtp'},
   };
   const contactIds=['resumeEmail','resumePhone','inputStudentEmail','inputStudentPhone','inputLoginIdentifier','resumeRecoveryTarget'];
@@ -84,7 +84,6 @@
     if(view!=='register'||!shown(byId('resumeRegistrationDetails')))return;
     suggest('resumeEmail',person.email);
     suggest('resumePhone',person.phone);
-    if(shown(byId('resumeRecovery')))suggest('resumeRecoveryTarget',byId('resumeRecoveryChannel')?.value==='sms'?person.phone:(preferredIdentifier.includes('@')?preferredIdentifier:person.email));
     if(!byId('resumeName')?.value.trim())fill('resumeName','CampusPool Test Student');
   }
   function addEmailPicker(input,id){
@@ -147,6 +146,7 @@
   }
   function currentView(){
     if(!shown(byId('authModal')))return null;
+    if(byId('resumeRecovery')?.open)return 'recovery';
     if(shown(byId('resumeRegistrationView')))return 'register';
     if(shown(byId('authSignInView'))||shown(byId('authStep2EmailOtp')))return 'login';
     return null;
@@ -178,6 +178,16 @@
         ['If recovery is possible, a code has been requested.','If a code is available, it will appear below.'],
       ].find(([prefix])=>text.startsWith(prefix));
       if(clean)say(notice,clean[1]);
+    }
+    if(view==='recovery'){
+      const recoveryNotice=byId('resumeRecoveryNotice');
+      if(recoveryNotice?.textContent.startsWith('If that contact can be used')){
+        const unavailable=codeUnavailable.has('recovery');
+        if(unavailable)byId('resumeRecoveryCodeStep')?.classList.add('hidden');
+        say(recoveryNotice,unavailable
+          ?'No test code is available yet. If you just requested a verification code, wait a minute before trying recovery again. Use a contact already verified on an unfinished signup in this QA session. No message was sent.'
+          :'Getting the test code ready. No message was sent.');
+      }
     }
     if(view==='login'&&shown(byId('authStep2EmailOtp'))){
       const banner=byId('emailOtpInboxBanner'), target=byId('emailOtpTargetDisplay');
@@ -218,6 +228,7 @@
         if(error&&!error.classList.contains('hidden'))error.classList.add('hidden');
       }
       fill(destination.field,record.code);
+      if(group==='recovery')say(byId('resumeRecoveryNotice'),'Test code filled automatically. Choose Continue signup to restore your progress.');
       say(status,'');
       if(verify)verify.click();
     }
@@ -246,7 +257,7 @@
       const group=response.headers.get('X-CampusPool-QA-Field');
       const code=response.headers.get('X-CampusPool-QA-Code');
       if(Object.hasOwn(capture,group)&&capture[group].route===route&&
-          view===(group==='login'?'login':'register')&&/^\d{6}$/.test(code||'')){
+          view===(group==='login'?'login':group==='recovery'?'recovery':'register')&&/^\d{6}$/.test(code||'')){
         codeUnavailable.delete(group);
         const record={code,revision:begun,view};
         pending.set(group,record);
@@ -365,6 +376,10 @@
       signinId.setAttribute('aria-describedby',((signinId.getAttribute('aria-describedby')||'')+' loginIdentifierError').trim());
     }
     byId('loginIdentifierError')?.setAttribute('role','status');
+    const recoveryHelp=byId('resumeRecoveryHelp');
+    if(recoveryHelp)recoveryHelp.append(' Preview only. No texts or emails are sent. Use a fictional contact from this QA session.');
+    const recoveryCode=byId('resumeRecoveryCode');
+    if(recoveryCode){recoveryCode.readOnly=true;recoveryCode.type='password';recoveryCode.autocomplete='off';}
     const loginCode=byId('inputEmailOtp');
     if(loginCode){
       loginCode.readOnly=true;
@@ -426,7 +441,7 @@
       if(left>0){
         e.preventDefault();
         e.stopImmediatePropagation();
-        say(status,'Please wait '+left+' seconds and try again.');
+        say(id==='resumeRecoverySend'?byId('resumeRecoveryNotice'):status,'Please wait '+left+' seconds and try again.');
         return;
       }
       say(status,'');
@@ -454,7 +469,7 @@
       if(/^Seat booked with .+WhatsApp\./.test(toast.textContent))say(toast,'Test seat reserved. View My Bookings to review or cancel.');
       if(/^Ride posted and saved to campus database!/.test(toast.textContent))say(toast,'Test ride published. View My Bookings → As Driver to manage it.');
     }).observe(toast,{childList:true,characterData:true,subtree:true});
-    new MutationObserver(sync).observe(auth,{subtree:true,attributes:true,attributeFilter:['class','hidden','disabled','aria-selected','aria-busy'],childList:true,characterData:true});
+    new MutationObserver(sync).observe(auth,{subtree:true,attributes:true,attributeFilter:['class','hidden','disabled','aria-selected','aria-busy','open'],childList:true,characterData:true});
     sync();
   },{once:true});
 })();
