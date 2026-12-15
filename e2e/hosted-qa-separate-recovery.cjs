@@ -46,6 +46,7 @@ async function check(browser,mobile){
     if(/^https?:$/.test(u.protocol)&&u.origin!==origin){offsite.push(u.origin);return r.abort();}
     return r.continue();
   });
+  await ctx.addInitScript(()=>window.addEventListener('campuspool:session-changed',()=>requestAnimationFrame(()=>{window.__qaSessionPainted=true;}),{once:true}));
   const p=await ctx.newPage();
   p.setDefaultTimeout(22000);
   const q=n=>id(p,n),email='qa-hostrec-'+randomBytes(8).toString('hex')+'@students.mituniversity.edu.in',phone=testNumber(),channel=mobile?'sms':'email',target=mobile?phone:email;
@@ -63,6 +64,7 @@ async function check(browser,mobile){
     assert.equal(doc.url(),origin+'/');
     assert.equal(blob(await adapter.body()),pins['ops/qa-preview/browser.js'],'browser actually loaded reviewed QA adapter');
     assert.equal(blob(await controller.body()),pins['registration-ui.js'],'browser actually loaded reviewed registration controller');
+    await p.waitForFunction(()=>window.__qaSessionPainted===true);
     if(returning){
       await q('headerLoginBtn').click();
       await q('switchToRegisterLink').click();
