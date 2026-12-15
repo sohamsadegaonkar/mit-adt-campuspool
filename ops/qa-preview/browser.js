@@ -183,7 +183,7 @@
       const recoveryNotice=byId('resumeRecoveryNotice');
       if(recoveryNotice?.textContent.startsWith('If that contact can be used')){
         say(recoveryNotice,codeUnavailable.has('recovery')
-          ?'No test code is available. Use a contact already verified on an unfinished signup in this QA session. No message was sent.'
+          ?'No test code is available. Use a contact already verified on an unfinished signup in this QA session, or wait before requesting again. No message was sent.'
           :'Getting the test code ready. No message was sent.');
       }
     }
@@ -439,7 +439,7 @@
       if(left>0){
         e.preventDefault();
         e.stopImmediatePropagation();
-        say(status,'Please wait '+left+' seconds and try again.');
+        say(id==='resumeRecoverySend'?byId('resumeRecoveryNotice'):status,'Please wait '+left+' seconds and try again.');
         return;
       }
       say(status,'');
