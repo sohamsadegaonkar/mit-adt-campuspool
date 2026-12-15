@@ -46,7 +46,10 @@ async function check(browser,mobile){
     await q('resumePhone').fill(phone);
     await q('resumeRecoveryOpen').click();
     await q('resumeRecovery').waitFor({state:'visible'});
-    assert.ok(await q('resumeRecovery').evaluate(el=>el.open&&el.matches(':modal')),'separate native recovery dialog');
+    assert.ok(await q('resumeRecovery').evaluate(el=>{
+      const rect=el.getBoundingClientRect();
+      return el.open&&el.matches(':modal')&&rect.left>=12&&rect.right<=innerWidth-12&&rect.bottom<=innerHeight&&getComputedStyle(el).backgroundColor==='rgb(255, 255, 255)';
+    }),'separate styled dialog fits the viewport');
     assert.equal(await q('resumeRecoveryCode').isVisible(),false);
     assert.equal(recoveryRequests,0,'opening recovery never sends a code');
     if(mobile)await q('resumeRecoveryBack').click();else await p.keyboard.press('Escape');
