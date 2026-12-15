@@ -91,7 +91,15 @@ async function check(browser,mobile){
     await q('resumeRecovery').waitFor({state:'hidden'});
     assert.ok(await q('resumeRecoveryOpen').evaluate(el=>el===document.activeElement),'focus returns to recovery link');
     assert.ok(await q('resumeEmail').inputValue()===email&&await q('resumePhone').inputValue()===phone,'back preserves typed signup contacts');
-    assert.equal((await click(p,'resumeSaveContacts','registration-start')).status(),201);
+    let saved=await click(p,'resumeSaveContacts','registration-start');
+    if(saved.status()===429){
+      const retry=Number(saved.headers()['retry-after']);
+      assert.ok(Number.isInteger(retry)&&retry>0&&retry<=140,'registration hit ordinary rate limit; Retry-After seconds: '+retry);
+      console.log('Respecting synthetic signup cooldown: '+retry+' seconds');
+      await new Promise(resolve=>setTimeout(resolve,(retry+2)*1000));
+      saved=await click(p,'resumeSaveContacts','registration-start');
+    }
+    assert.equal(saved.status(),201,'registration-start on '+(mobile?'390px emulated':'desktop'));
     const kind=mobile?'phone':'email';
     const firstVerification=recv(p,'verify-'+kind+'-otp');
     const firstSentAt=Date.now();
@@ -153,4 +161,4 @@ async function check(browser,mobile){
     console.log('PASS '+(mobile?'390px touch emulation: SMS fixture':'Desktop: email fixture and unverified-contact no-code')+'; isolated dialog, restored proof, no app access or outbound message.');
   }finally{await ctx.close();}
 }
-(async()=>{const browser=await chromium.launch({headless:true});try{await Promise.all([check(browser,false),check(browser,true)]);}finally{await browser.close();}})().catch(err=>{console.error(err.message);process.exitCode=1;});
+(async()=>{const browser=await chromium.launch({headless:true});try{await check(browser,false);await check(browser,true);}finally{await browser.close();}})().catch(err=>{console.error(err.message);process.exitCode=1;});
