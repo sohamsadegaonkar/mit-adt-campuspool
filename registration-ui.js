@@ -5,7 +5,23 @@
   if(!panel)return;
   const notice=el('resumeRegistrationNotice');
   let generation=0,mode='signin',draft=null,busy=false,enabled=false;
-  const buttons=[...panel.querySelectorAll('button')];
+  const recovery=el('resumeRecovery');
+  const recoveryNotice=el('resumeRecoveryNotice');
+  const buttons=[...panel.querySelectorAll('button'),...recovery.querySelectorAll('button')];
+  let recoveryRequested=false;
+  const recoverySay=message=>{recoveryNotice.textContent=message;};
+  function resetRecoveryCode(){
+    recoveryRequested=false;
+    el('resumeRecoveryCode').value='';
+    show('resumeRecoveryCodeStep',false);
+  }
+  function closeRecovery(){
+    if(recovery.open)recovery.close();
+    recoveryRequested=false;
+    el('resumeRecoveryTarget').value='';
+    resetRecoveryCode();
+    recoverySay('');
+  }
   const value=id=>el(id).value.trim();
   const show=(id,visible)=>el(id).classList.toggle('hidden',!visible);
   const say=message=>{notice.textContent=message;};
@@ -19,7 +35,7 @@
     return !!draft&&(value('resumeEmail').toLowerCase()!==draft.email||value('resumePhone')!==draft.phone);
   }
   function contactMessage(state){
-    if(!state)return 'Enter your university email and mobile number to start, or recover an existing registration.';
+    if(!state)return 'Enter your university email and mobile number to start.';
     if(state.emailVerified&&state.phoneVerified)return 'Both contacts are verified. Complete your profile to activate your account.';
     if(state.emailVerified)return 'Email verified. Verify your mobile number to continue.';
     if(state.phoneVerified)return 'Mobile verified. Verify your university email to continue.';
@@ -34,12 +50,15 @@
       el('resumeVerify'+channel).disabled=busy||dirty||!draft||!!verified;
       el('resume'+channel+'Code').disabled=busy||dirty||!draft||!!verified;
     }
+    el('resumeRecoveryVerify').disabled=busy||!recoveryRequested||!/^\d{6}$/.test(value('resumeRecoveryCode'));
     panel.setAttribute('aria-busy',String(busy));
+    recovery.setAttribute('aria-busy',String(busy));
+    for(const id of ['resumeRecoveryChannel','resumeRecoveryTarget','resumeRecoveryCode'])el(id).disabled=busy;
   }
   function render(state){
     draft=state||null;
     show('resumeVerification',!!draft);
-    show('resumeRecovery',!draft);
+    show('resumeRecoveryOpen',!draft);
     el('resumeSaveContacts').textContent=draft?'Update contacts':'Save contacts';
     if(draft){
       el('resumeEmail').value=draft.email;
@@ -71,6 +90,7 @@
   }
   function setMode(next){
     const revision=++generation;
+    closeRecovery();
     mode=next;
     if(next!=='register'){
       panel.classList.add('hidden');
@@ -83,7 +103,7 @@
     el('authStepIndicator').classList.add('hidden');
     panel.classList.remove('hidden');
     busy=true;controls();
-    show('resumeRegistrationDetails',false);show('resumeVerification',false);show('resumeRecovery',false);
+    show('resumeRegistrationDetails',false);show('resumeVerification',false);show('resumeRecoveryOpen',false);
     say('Checking saved registration…');
     (async()=>{
       try{
@@ -118,15 +138,16 @@
       }finally{if(revision===generation){busy=false;controls();}}
     })();
   }
-  function action(id,fn){
+  function action(id,fn,isRecovery=false){
     el(id).addEventListener('click',async()=>{
-      if(busy||!enabled||mode!=='register')return;
+      if(busy||!enabled||mode!=='register'||recovery.open!==isRecovery)return;
       const revision=generation;
       busy=true;controls();
       const active=()=>revision===generation&&mode==='register';
       try{await fn(active);}
       catch(e){
         if(!active())return;
+        if(isRecovery){recoverySay(e.message||'Recovery could not be completed. Try again.');return;}
         say(e.message||'Registration could not be completed.');
         // A response may have been lost after commit. Refresh without resending.
         try{const state=await refresh();if(active()){if(state)render(state);else if(draft){clearSensitive();render(null);say('Saved registration is no longer available here. Recover it using a previously verified contact.');}}}catch{}
@@ -174,17 +195,53 @@
     const data=await request('verify-phone-otp',{phone:draft.phone,otp:value('resumePhoneCode')});
     if(active()){render(data.registration);say(contactMessage(data.registration));}
   });
-  action('resumeRecoverySend',async active=>{
-    await request('registration-recovery-request',{channel:value('resumeRecoveryChannel'),target:value('resumeRecoveryTarget')});
-    if(active())say('If recovery is possible, a code has been requested. Check the selected contact.');
+  el('resumeRecoveryOpen').addEventListener('click',()=>{
+    if(busy||!enabled||mode!=='register'||draft||recovery.open)return;
+    closeRecovery();
+    el('resumeRecoveryChannel').value='email';
+    recovery.showModal();
+    el('resumeRecoveryTarget').focus();
   });
+  el('resumeRecoveryBack').addEventListener('click',()=>{if(!busy)closeRecovery();});
+  recovery.addEventListener('keydown',event=>{
+    // Native dialog owns focus containment; don't let the underlying modal handle Tab or Escape.
+    if(event.key==='Tab')event.stopPropagation();
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(!busy)closeRecovery();}
+  });
+  recovery.addEventListener('cancel',event=>{event.preventDefault();if(!busy)closeRecovery();});
+  for(const [id,type] of [['resumeRecoveryChannel','change'],['resumeRecoveryTarget','input']]){
+    el(id).addEventListener(type,()=>{
+      if(!recovery.open)return;
+      resetRecoveryCode();recoverySay('');controls();
+    });
+  }
+  el('resumeRecoveryCode').addEventListener('input',controls);
+  action('resumeRecoverySend',async active=>{
+    const channel=value('resumeRecoveryChannel'),target=value('resumeRecoveryTarget');
+    resetRecoveryCode();controls();
+    if(!target){
+      recoverySay('Enter the email or mobile number you previously verified.');
+      el('resumeRecoveryTarget').focus();return;
+    }
+    await request('registration-recovery-request',{channel,target});
+    if(active()){
+      recoveryRequested=true;
+      show('resumeRecoveryCodeStep',true);
+      recoverySay('If that contact can be used to resume a signup, a code will be sent. Enter it below.');
+      requestAnimationFrame(()=>{if(active()&&recovery.open)el('resumeRecoveryCode').focus();});
+    }
+  },true);
   action('resumeRecoveryVerify',async active=>{
+    if(!recoveryRequested||!/^\d{6}$/.test(value('resumeRecoveryCode')))return;
     const data=await request('registration-recovery-verify',{channel:value('resumeRecoveryChannel'),target:value('resumeRecoveryTarget'),otp:value('resumeRecoveryCode')});
     if(active()){
-      el('resumeRecoveryCode').value='';el('resumeRecoveryTarget').value='';
-      render(data.registration);say(contactMessage(data.registration));
+      closeRecovery();
+      render(data.registration);
+      say('Signup restored. '+contactMessage(data.registration));
+      const next=draft.emailVerified&&draft.phoneVerified?'resumeName':draft.emailVerified?'resumeSendPhone':'resumeSendEmail';
+      busy=false;controls();el(next).focus();
     }
-  });
+  },true);
   action('resumeFinalize',async active=>{
     await request('register',{name:value('resumeName'),dept:value('resumeDept')});
     if(!active())return;
