@@ -56,7 +56,11 @@ async function check(browser,mobile){
     assert.equal((await click(p,'resumeSaveContacts','registration-start')).status(),201);
     const kind=mobile?'phone':'email';
     const firstVerification=recv(p,'verify-'+kind+'-otp');
-    assert.ok(fakeHeader(await click(p,mobile?'resumeSendPhone':'resumeSendEmail','send-'+kind+'-otp')));
+    const firstSentAt=Date.now();
+    const firstSend=await click(p,mobile?'resumeSendPhone':'resumeSendEmail','send-'+kind+'-otp');
+    assert.ok(fakeHeader(firstSend));
+    const seconds=Number((await firstSend.json()).resendAfterSeconds);
+    assert.ok(Number.isInteger(seconds)&&seconds>0&&seconds<=180,'bounded verification cooldown');
     assert.equal((await firstVerification).status(),200);
     await waitText(mobile?'resumePhoneStatus':'resumeEmailStatus','verified');
     if(!mobile){
@@ -73,6 +77,7 @@ async function check(browser,mobile){
       assert.equal(none.status(),200);
       assert.equal(fakeHeader(none),false,'unverified contact gets no synthetic code');
       await waitText('resumeRecoveryNotice','No test code is available');
+      assert.equal(await q('resumeRecoveryCode').isVisible(),false,'no empty box for a missing synthetic code');
       assert.equal(await q('resumeRecoveryVerify').isEnabled(),false);
       await q('resumeRecoveryBack').click();
     }else{
@@ -83,6 +88,13 @@ async function check(browser,mobile){
     await q('resumeRecoveryOpen').click();
     await q('resumeRecoveryChannel').selectOption(channel);
     await q('resumeRecoveryTarget').fill(target);
+    const early=await click(p,'resumeRecoverySend','registration-recovery-request');
+    assert.equal(early.status(),200);
+    assert.equal(fakeHeader(early),false,'recovery preserves the verification cooldown');
+    await waitText('resumeRecoveryNotice','wait a minute');
+    assert.equal(await q('resumeRecoveryCode').isVisible(),false);
+    const remaining=firstSentAt+(seconds+4)*1000-Date.now();
+    if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));
     const code=await click(p,'resumeRecoverySend','registration-recovery-request');
     assert.equal(code.status(),200);
     assert.ok(fakeHeader(code),'verified fictional contact gets a recovery code');
@@ -102,4 +114,4 @@ async function check(browser,mobile){
     console.log('PASS '+(mobile?'390px touch emulation: SMS fixture':'Desktop: email fixture and unverified-contact no-code')+'; isolated dialog, restored proof, no app access or outbound message.');
   }finally{await ctx.close();}
 }
-(async()=>{const browser=await chromium.launch({headless:true});try{await check(browser,false);await check(browser,true);}finally{await browser.close();}})().catch(err=>{console.error(err.message);process.exitCode=1;});
+(async()=>{const browser=await chromium.launch({headless:true});try{await Promise.all([check(browser,false),check(browser,true)]);}finally{await browser.close();}})().catch(err=>{console.error(err.message);process.exitCode=1;});

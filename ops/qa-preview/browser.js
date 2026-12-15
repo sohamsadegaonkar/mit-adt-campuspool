@@ -182,8 +182,10 @@
     if(view==='recovery'){
       const recoveryNotice=byId('resumeRecoveryNotice');
       if(recoveryNotice?.textContent.startsWith('If that contact can be used')){
-        say(recoveryNotice,codeUnavailable.has('recovery')
-          ?'No test code is available. Use a contact already verified on an unfinished signup in this QA session, or wait before requesting again. No message was sent.'
+        const unavailable=codeUnavailable.has('recovery');
+        if(unavailable)byId('resumeRecoveryCodeStep')?.classList.add('hidden');
+        say(recoveryNotice,unavailable
+          ?'No test code is available yet. If you just requested a verification code, wait a minute before trying recovery again. Use a contact already verified on an unfinished signup in this QA session. No message was sent.'
           :'Getting the test code ready. No message was sent.');
       }
     }
