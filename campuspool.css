@@ -489,3 +489,26 @@ body #rideRouteModal .ride-route-dialog-actions a:not([hidden]){background:var(-
   opacity: .56;
   cursor: not-allowed;
 }
+
+/* Shared inline action feedback. The message stays by the controls and does not steal focus. */
+.cp-action-notice:not(:empty) {
+  --cp-notice-accent: #4f70ba;
+  --cp-notice-bg: #edf3ff;
+  --cp-notice-text: #193664;
+  margin-block: .5rem;
+  padding: .75rem .85rem;
+  border: 1px solid var(--cp-notice-accent);
+  border-inline-start-width: .3rem;
+  border-radius: .75rem;
+  background-color: var(--cp-notice-bg);
+  color: var(--cp-notice-text);
+  font-size: .875rem;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.cp-action-notice[data-tone="success"] { --cp-notice-accent: #278058; --cp-notice-bg: #e8f7ee; --cp-notice-text: #145336; }
+.cp-action-notice[data-tone="warning"] { --cp-notice-accent: #a4631f; --cp-notice-bg: #fff5dd; --cp-notice-text: #694414; }
+.cp-action-notice[data-tone="error"] { --cp-notice-accent: #ae4351; --cp-notice-bg: #fff0f1; --cp-notice-text: #822535; }
+.cp-action-notice:empty { margin: 0; padding: 0; border: 0; }
+#resumeRecoveryTarget[aria-invalid="true"] { outline: 2px solid #ae4351; outline-offset: 2px; }
