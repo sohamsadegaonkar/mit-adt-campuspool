@@ -28,7 +28,7 @@ async function preflight(ctx){
   assert.equal(response.status(),200,'verified synthetic HTTPS health');
   const info=await response.json();
   assert.ok(info.qa===true&&info.syntheticOnly===true,'host must be synthetic-only');
-  // The normal page initializes the fictional browser case. Verify exact asset bytes on the page's own requests below.
+  // Verify exact asset bytes on the page's own requests below.
 }
 const id=(p,n)=>p.locator('#'+n);
 const auth=(name)=>origin+'/api/auth/'+name;
@@ -65,7 +65,7 @@ async function check(browser,mobile){
     assert.equal(blob(await controller.body()),pins['registration-ui.js'],'browser actually loaded reviewed registration controller');
     if(returning){
       await q('headerLoginBtn').click();
-      await q('tabAuthRegister').click();
+      await q('switchToRegisterLink').click();
     }else await q('welcomeRegisterBtn').click();
     await q('resumeRecoveryOpen').waitFor({state:'visible'});
     await p.waitForFunction(()=>/^campuspoolqa-/.test(document.getElementById('resumeEmail')?.value||''));
@@ -144,6 +144,7 @@ async function check(browser,mobile){
     assert.equal(registration.phoneVerified,mobile);
     await q('resumeRecovery').waitFor({state:'hidden'});
     await waitText('resumeRegistrationNotice','Signup restored.');
+    await p.waitForFunction(id=>document.activeElement?.id===id,mobile?'resumeSendEmail':'resumeSendPhone');
     assert.equal(await q('resumeFinalize').isEnabled(),false,'recovery does not skip remaining verification');
     const before=await p.request.get(auth('me'),{maxRedirects:0});assert.equal(before.status(),401);
     assert.deepEqual(offsite,[]);
