@@ -16,7 +16,12 @@
   const codeUnavailable=new Set();
   const sendButtons={proceedToLoginOtpBtn:'login-request',resendEmailOtpBtn:'login-request',resumeSendEmail:'send-email-otp',resumeSendPhone:'send-phone-otp',resumeRecoverySend:'registration-recovery-request'};
   const fallback='Could not verify automatically. Return to the previous step and try again.';
-  let person=null,loading=null,revision=0,activeView=null,status,retry;
+  let person=null,loading=null,revision=0,activeView=null,status,retry,preferredIdentifier='';
+  const edited=new Set(), domainPickers=[];
+  const emailEndings=[
+    ['Student','students.mituniversity.edu.in'],
+    ['Faculty / staff','mituniversity.edu.in'],
+  ];
   let signInPause=null,signInTimer=null,loginCodeFilled=false;
   const signInLimited='Sign-in code requests are temporarily limited.';
   function syncSignInPause(){
@@ -65,18 +70,49 @@
     el.dispatchEvent(new Event('input',{bubbles:true}));
     el.dispatchEvent(new Event('change',{bubbles:true}));
   }
+  function suggest(id,value){
+    const input=byId(id);
+    if(input&&!input.value&&!edited.has(id))fill(id,value);
+  }
   function applyPerson(){
     if(!person)return;
     const view=currentView();
     if(view==='login'){
-      if(shown(byId('inputLoginIdentifier')))fill('inputLoginIdentifier',person.email);
+      if(shown(byId('inputLoginIdentifier')))suggest('inputLoginIdentifier',preferredIdentifier||person.email);
       return;
     }
     if(view!=='register'||!shown(byId('resumeRegistrationDetails')))return;
-    fill('resumeEmail',person.email);
-    fill('resumePhone',person.phone);
-    if(shown(byId('resumeRecovery')))fill('resumeRecoveryTarget',byId('resumeRecoveryChannel')?.value==='sms'?person.phone:person.email);
+    suggest('resumeEmail',person.email);
+    suggest('resumePhone',person.phone);
+    if(shown(byId('resumeRecovery')))suggest('resumeRecoveryTarget',byId('resumeRecoveryChannel')?.value==='sms'?person.phone:(preferredIdentifier.includes('@')?preferredIdentifier:person.email));
     if(!byId('resumeName')?.value.trim())fill('resumeName','CampusPool Test Student');
+  }
+  function addEmailPicker(input,id){
+    if(!input)return;
+    const picker=document.createElement('details');picker.className='cp-qa-email-ending';picker.id=id;
+    const summary=document.createElement('summary');summary.textContent='Choose email ending';
+    const list=document.createElement('ul');
+    for(const [label,suffix] of emailEndings){
+      const item=document.createElement('li'), option=document.createElement('button');
+      option.type='button';
+      const name=document.createElement('strong'), ending=document.createElement('span');
+      name.textContent=label;ending.textContent='@'+suffix;option.append(name,ending);item.append(option);list.append(item);
+      option.addEventListener('click',()=>{
+        if(input.readOnly)return;
+        const value=input.value.trim().split('@')[0];
+        const prefix=/^\+?\d{10,13}$/.test(value)&&!input.value.includes('@')?'':value;
+        edited.add(input.id);
+        fill(input.id,prefix+'@'+suffix);
+        picker.open=false;input.focus();
+        try{input.setSelectionRange(prefix.length,prefix.length);}catch{/* Email input appearance retains native validation. */}
+      });
+    }
+    picker.append(summary,list);input.after(picker);
+    picker.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&picker.open){e.stopPropagation();e.preventDefault();picker.open=false;summary.focus();}
+    });
+    document.addEventListener('pointerdown',e=>{if(picker.open&&!picker.contains(e.target)&&e.target!==input)picker.open=false;});
+    domainPickers.push(picker);
   }
   function getPerson(){
     if(person){applyPerson();return Promise.resolve(person);}
@@ -152,7 +188,7 @@
         noCode?(button?.disabled?'No code is ready yet. Wait for the timer, then choose Try again. No email was sent.':
           'No code is ready yet. Choose Try again, or go back if you need to create a test account. No email was sent.'):
         loginCodeFilled?'Code filled automatically. Signing you in…':'Waiting for your test code. It will fill in below automatically.');
-      say(target?.previousElementSibling,'Sign-in email');
+      say(target?.previousElementSibling,'Sign-in contact');
       say(target?.parentElement?.querySelector('p'),'Preview only. No email is sent and there’s nothing to type.');
       say(button,'Try again');
       if(timer?.previousSibling?.nodeType===Node.TEXT_NODE&&timer.previousSibling.textContent!=='Try again in: '){
@@ -204,6 +240,9 @@
     const route=url.pathname.split('/').at(-1);
     if(response.ok){
       if(route==='logout')clearCodes();
+      if(route==='registration-start'||route==='registration-contacts'){
+        try{const body=JSON.parse(init?.body||'{}');if(typeof body.email==='string')preferredIdentifier=body.email.trim();}catch{/* Ordinary controller handles its request. */}
+      }
       const group=response.headers.get('X-CampusPool-QA-Field');
       const code=response.headers.get('X-CampusPool-QA-Code');
       if(Object.hasOwn(capture,group)&&capture[group].route===route&&
@@ -281,6 +320,15 @@
       .cp-preview-note{margin:0 0 10px;color:#475569;font-size:.82rem;line-height:1.4}
       .cp-preview-note p{margin:0}
       #cpPreviewStatus:not(:empty){margin-top:4px}
+      .cp-qa-email-ending{margin:2px 0;color:#f8fafc;font-size:.78rem}
+      .cp-qa-email-ending summary{min-height:44px;line-height:44px;width:fit-content;max-width:100%;cursor:pointer;color:#f9cf48;text-decoration:underline;text-underline-offset:4px}
+      .cp-qa-email-ending ul{list-style:none;margin:0 0 8px;padding:0 0 0 10px;border-inline-start:1px solid #64748b;max-height:160px;overflow:auto}
+      .cp-qa-email-ending button{display:block;text-align:start;padding:7px 8px;width:100%;min-height:44px;color:inherit;background:none;border:0;border-radius:4px;cursor:pointer;overflow-wrap:anywhere}
+      .cp-qa-email-ending button strong,.cp-qa-email-ending button span{display:block}
+      .cp-qa-email-ending button span{color:#cbd5e1}
+      .cp-qa-email-ending button:hover{background:#1e293b}
+      .cp-qa-email-ending :focus-visible{outline:2px solid #f9cf48;outline-offset:2px}
+      .cp-qa-edit-hint{margin:0 0 5px;color:#cbd5e1;font-size:.75rem;line-height:1.4}
       #resumeRegistrationView input[readonly],#authSignInView input[readonly]{color:#334155;background:#e2e8f0}
       #resumeEmailCode,#resumePhoneCode,#resumeVerifyEmail,#resumeVerifyPhone,#verifyEmailOtpBtn{display:none!important}
       #inputEmailOtp[readonly]{box-sizing:border-box;min-height:44px;color:#0f172a;background:#e2e8f0;border-color:#94a3b8}
@@ -292,14 +340,28 @@
     if(!form||!auth)return;
     for(const id of contactIds){
       const field=byId(id);
-      if(field){field.readOnly=true;field.autocomplete='off';}
+      if(field){
+        field.readOnly=false;field.autocomplete='off';
+        field.addEventListener('input',event=>{if(event.isTrusted)edited.add(id);});
+      }
     }
     const signin=byId('authSignInView');
-    say(signin?.querySelector('p'),'Continue with the email shown below.');
-    say(signin?.querySelector('label[for=inputLoginIdentifier]'),'Email address');
+    say(signin?.querySelector('p'),'Use a test email or mobile number saved in this browser.');
+    say(signin?.querySelector('label[for=inputLoginIdentifier]'),'Test email or mobile number');
+    addEmailPicker(byId('resumeEmail'),'cpQaSignupEmailEnding');
+    addEmailPicker(byId('inputLoginIdentifier'),'cpQaLoginEmailEnding');
+    const hint=document.createElement('p');
+    hint.id='cpQaSignupContactHint';hint.className='cp-qa-edit-hint';
+    hint.textContent='Use the suggested details or make your own: start your email with qa- and choose a test number from 6000000100 to 6000009999.';
+    const signupPicker=byId('cpQaSignupEmailEnding');
+    signupPicker?.after(hint);
+    for(const id of ['resumeEmail','resumePhone']){
+      const node=byId(id);
+      if(node)node.setAttribute('aria-describedby',((node.getAttribute('aria-describedby')||'')+' '+hint.id).trim());
+    }
     const signinId=byId('inputLoginIdentifier');
     if(signinId){
-      signinId.placeholder='Preparing email…';
+      signinId.placeholder='Enter a saved test email or mobile';
       signinId.setAttribute('aria-describedby',((signinId.getAttribute('aria-describedby')||'')+' loginIdentifierError').trim());
     }
     byId('loginIdentifierError')?.setAttribute('role','status');
@@ -321,7 +383,7 @@
     privacy.textContent='Preview only. No texts or emails are sent. Do not enter personal details.';
     const storage=document.createElement('p');
     storage.id='cpPreviewAccountStorage';
-    storage.textContent='Test accounts are saved only in this temporary preview. For another signup, use a fresh private browser session.';
+    storage.textContent='Test accounts are saved temporarily in this browser’s QA session.';
     status=document.createElement('p');
     status.id='cpPreviewStatus';
     status.setAttribute('role','status');
@@ -331,11 +393,17 @@
     form.prepend(note);
     for(const id of ['tabAuthRegister','tabAuthSignIn','switchToRegisterLink','switchToSignInLink',
       'backToStep1Btn','closeAuthModalBtn']){
-      byId(id)?.addEventListener('click',()=>{clearCodes();say(status,'');},true);
+      byId(id)?.addEventListener('click',()=>{
+        clearCodes();say(status,'');
+        for(const picker of domainPickers)picker.open=false;
+        if(id!=='backToStep1Btn')edited.clear();
+      },true);
     }
     byId('resumeRecoveryChannel')?.addEventListener('change',()=>{
       clearCodes();
       fill('resumeRecoveryCode','');
+      edited.delete('resumeRecoveryTarget');
+      fill('resumeRecoveryTarget','');
       if(person)applyPerson();
     });
     form.addEventListener('click',e=>{
@@ -366,7 +434,10 @@
         e.preventDefault();
         e.stopImmediatePropagation();
         getPerson();
-      }else applyPerson();
+      }else if(id==='proceedToLoginOtpBtn'){
+        const value=byId('inputLoginIdentifier')?.value.trim();
+        if(value)preferredIdentifier=value;
+      }
     },true);
     getPerson();
     const toast=byId('toastMessage');
