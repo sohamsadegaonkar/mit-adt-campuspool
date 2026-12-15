@@ -967,7 +967,7 @@
           <div>
             <label for="inputLoginIdentifier" class="block text-xs font-bold text-slate-400 uppercase mb-1">Registered Email ID or Mobile</label>
             <input type="text" id="inputLoginIdentifier" placeholder="e.g. 1032210123@students.mituniversity.edu.in or 9822012345" required class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-medium focus:ring-2 focus:ring-brand-500 focus:outline-none">
-            <p id="loginIdentifierError" class="hidden text-[11px] text-rose-400 font-semibold mt-1">Account not found. Please click New Account to register.</p>
+            <p id="loginIdentifierError" class="hidden cp-action-notice" data-tone="error" role="status" aria-atomic="true">Account not found. Please click New Account to register.</p>
           </div>
 
           <button type="button" id="proceedToLoginOtpBtn" class="w-full bg-brand-600 hover:bg-brand-500 text-white font-bold py-2.5 rounded-xl transition shadow-md cursor-pointer text-xs sm:text-sm flex items-center justify-center gap-2">
@@ -1035,7 +1035,7 @@
 
         <!-- Opt-in resumable registration. No verification tokens in JS storage. -->
         <section id="resumeRegistrationView" class="hidden space-y-3" role="tabpanel" aria-labelledby="tabAuthRegister" aria-busy="false">
-          <p id="resumeRegistrationNotice" class="text-xs text-slate-300" role="status" aria-live="polite">Checking saved registration…</p>
+          <p id="resumeRegistrationNotice" class="cp-action-notice" role="status" aria-atomic="true">Checking saved registration…</p>
           <div id="resumeRegistrationDetails" class="space-y-2">
             <label for="resumeEmail" class="block text-xs font-bold text-slate-400">University email</label>
             <input id="resumeEmail" type="email" autocomplete="email" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2">
@@ -1077,13 +1077,11 @@
               <p id="resumeRecoveryHelp" class="text-sm text-slate-300">Use an email address or mobile number you already verified on an unfinished signup.</p>
             </div>
             <div class="space-y-2">
-              <label for="resumeRecoveryChannel" class="block text-sm font-semibold">Send code to</label>
-              <select id="resumeRecoveryChannel" class="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2"><option value="email">University email</option><option value="sms">Mobile number</option></select>
-              <label for="resumeRecoveryTarget" class="block text-sm font-semibold">Previously verified contact</label>
-              <input id="resumeRecoveryTarget" autocomplete="off" class="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2">
+              <label for="resumeRecoveryTarget" class="block text-sm font-semibold">Previously verified email or mobile</label>
+              <input id="resumeRecoveryTarget" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="resumeRecoveryHelp resumeRecoveryNotice" class="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2">
               <button id="resumeRecoverySend" type="button" class="cp-button">Request recovery code</button>
             </div>
-            <p id="resumeRecoveryNotice" class="text-sm text-slate-300" role="status" aria-live="polite"></p>
+            <p id="resumeRecoveryNotice" class="cp-action-notice" role="status" aria-atomic="true"></p>
             <div id="resumeRecoveryCodeStep" class="hidden space-y-2">
               <label for="resumeRecoveryCode" class="block text-sm font-semibold">Recovery code</label>
               <input id="resumeRecoveryCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2" placeholder="6-digit code">

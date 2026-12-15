@@ -9,9 +9,21 @@
   const recoveryNotice=el('resumeRecoveryNotice');
   const buttons=[...panel.querySelectorAll('button'),...recovery.querySelectorAll('button')];
   let recoveryRequested=false;
-  const recoverySay=message=>{recoveryNotice.textContent=message;};
+  let recoveryContact=null;
+  function feedback(node,message,tone){
+    node.dataset.tone=tone;
+    node.textContent=message;
+  }
+  const recoverySay=(message,tone='info')=>feedback(recoveryNotice,message,tone);
+  function inferRecoveryContact(target){
+    if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target))return {channel:'email',target};
+    if(!/^[+0-9 ()-]+$/.test(target))return null;
+    const phone=target.replace(/[ ()-]/g,'');
+    return /^(?:\+91)?\d{10}$/.test(phone)?{channel:'sms',target:phone.slice(-10)}:null;
+  }
   function resetRecoveryCode(){
     recoveryRequested=false;
+    recoveryContact=null;
     el('resumeRecoveryCode').value='';
     show('resumeRecoveryCodeStep',false);
   }
@@ -19,12 +31,13 @@
     if(recovery.open)recovery.close();
     recoveryRequested=false;
     el('resumeRecoveryTarget').value='';
+    el('resumeRecoveryTarget').removeAttribute('aria-invalid');
     resetRecoveryCode();
     recoverySay('');
   }
   const value=id=>el(id).value.trim();
   const show=(id,visible)=>el(id).classList.toggle('hidden',!visible);
-  const say=message=>{notice.textContent=message;};
+  const say=(message,tone='info')=>feedback(notice,message,tone);
   const statusText=(id,verified,label)=>{
     const node=el(id);
     node.textContent=label+(verified?' verified ✓':' pending');
@@ -53,7 +66,7 @@
     el('resumeRecoveryVerify').disabled=busy||!recoveryRequested||!/^\d{6}$/.test(value('resumeRecoveryCode'));
     panel.setAttribute('aria-busy',String(busy));
     recovery.setAttribute('aria-busy',String(busy));
-    for(const id of ['resumeRecoveryChannel','resumeRecoveryTarget','resumeRecoveryCode'])el(id).disabled=busy;
+    for(const id of ['resumeRecoveryTarget','resumeRecoveryCode'])el(id).disabled=busy;
   }
   function render(state){
     draft=state||null;
@@ -134,7 +147,7 @@
         if(next==='resumeVerification')target.setAttribute('tabindex','-1');
         target.focus();
       }catch(e){
-        if(revision===generation)say('Could not load registration. Switch tabs and try again.');
+        if(revision===generation)say('Could not load registration. Switch tabs and try again.','error');
       }finally{if(revision===generation){busy=false;controls();}}
     })();
   }
@@ -144,11 +157,13 @@
       const revision=generation;
       busy=true;controls();
       const active=()=>revision===generation&&mode==='register';
+      if(isRecovery)recoverySay(id==='resumeRecoverySend'?'Requesting a recovery code…':'Checking your recovery code…');
+      else say('Working on your signup…');
       try{await fn(active);}
       catch(e){
         if(!active())return;
-        if(isRecovery){recoverySay(e.message||'Recovery could not be completed. Try again.');return;}
-        say(e.message||'Registration could not be completed.');
+        if(isRecovery){recoverySay(e.message||'Recovery could not be completed. Try again.','error');return;}
+        say(e.message||'Registration could not be completed.','error');
         // A response may have been lost after commit. Refresh without resending.
         try{const state=await refresh();if(active()){if(state)render(state);else if(draft){clearSensitive();render(null);say('Saved registration is no longer available here. Recover it using a previously verified contact.');}}}catch{}
       }finally{if(active()){busy=false;controls();}}
@@ -166,7 +181,7 @@
     el('resumeEmail').setAttribute('aria-invalid',String(invalidEmail));
     el('resumePhone').setAttribute('aria-invalid',String(invalidPhone));
     if(invalidEmail||invalidPhone){
-      say(invalidEmail?'Enter your university email.':'Enter your 10-digit mobile number.');
+      say(invalidEmail?'Enter your university email.':'Enter your 10-digit mobile number.','error');
       el(invalidEmail?'resumeEmail':'resumePhone').focus();
       return null;
     }
@@ -177,7 +192,7 @@
     const contacts=enterContacts();
     if(!contacts)return;
     const data=await request(draft?'registration-contacts':'registration-start',contacts);
-    if(active()){render(data.registration);say(contactMessage(data.registration));}
+    if(active()){render(data.registration);say(contactMessage(data.registration),'success');}
   });
   action('resumeSendEmail',async active=>{
     await request('send-email-otp',emailBody());
@@ -189,16 +204,15 @@
   });
   action('resumeVerifyEmail',async active=>{
     const data=await request('verify-email-otp',{email:draft.email,otp:value('resumeEmailCode'),isLoginFlow:false});
-    if(active()){render(data.registration);say(contactMessage(data.registration));}
+    if(active()){render(data.registration);say(contactMessage(data.registration),'success');}
   });
   action('resumeVerifyPhone',async active=>{
     const data=await request('verify-phone-otp',{phone:draft.phone,otp:value('resumePhoneCode')});
-    if(active()){render(data.registration);say(contactMessage(data.registration));}
+    if(active()){render(data.registration);say(contactMessage(data.registration),'success');}
   });
   el('resumeRecoveryOpen').addEventListener('click',()=>{
     if(busy||!enabled||mode!=='register'||draft||recovery.open)return;
     closeRecovery();
-    el('resumeRecoveryChannel').value='email';
     recovery.showModal();
     el('resumeRecoveryTarget').focus();
   });
@@ -209,22 +223,23 @@
     if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(!busy)closeRecovery();}
   });
   recovery.addEventListener('cancel',event=>{event.preventDefault();if(!busy)closeRecovery();});
-  for(const [id,type] of [['resumeRecoveryChannel','change'],['resumeRecoveryTarget','input']]){
-    el(id).addEventListener(type,()=>{
-      if(!recovery.open)return;
-      resetRecoveryCode();recoverySay('');controls();
-    });
-  }
+  el('resumeRecoveryTarget').addEventListener('input',()=>{
+    if(!recovery.open)return;
+    el('resumeRecoveryTarget').removeAttribute('aria-invalid');
+    resetRecoveryCode();recoverySay('');controls();
+  });
   el('resumeRecoveryCode').addEventListener('input',controls);
   action('resumeRecoverySend',async active=>{
-    const channel=value('resumeRecoveryChannel'),target=value('resumeRecoveryTarget');
+    const contact=inferRecoveryContact(value('resumeRecoveryTarget'));
     resetRecoveryCode();controls();
-    if(!target){
-      recoverySay('Enter the email or mobile number you previously verified.');
-      el('resumeRecoveryTarget').focus();return;
+    if(!contact){
+      el('resumeRecoveryTarget').setAttribute('aria-invalid','true');
+      recoverySay('Enter the email address or 10-digit mobile number you previously verified.','error');
+      busy=false;controls();el('resumeRecoveryTarget').focus();return;
     }
-    await request('registration-recovery-request',{channel,target});
+    await request('registration-recovery-request',contact);
     if(active()){
+      recoveryContact=contact;
       recoveryRequested=true;
       show('resumeRecoveryCodeStep',true);
       recoverySay('If that contact can be used to resume a signup, a code will be sent. Enter it below.');
@@ -232,12 +247,12 @@
     }
   },true);
   action('resumeRecoveryVerify',async active=>{
-    if(!recoveryRequested||!/^\d{6}$/.test(value('resumeRecoveryCode')))return;
-    const data=await request('registration-recovery-verify',{channel:value('resumeRecoveryChannel'),target:value('resumeRecoveryTarget'),otp:value('resumeRecoveryCode')});
+    if(!recoveryRequested||!recoveryContact||!/^\d{6}$/.test(value('resumeRecoveryCode')))return;
+    const data=await request('registration-recovery-verify',{...recoveryContact,otp:value('resumeRecoveryCode')});
     if(active()){
       closeRecovery();
       render(data.registration);
-      say('Signup restored. '+contactMessage(data.registration));
+      say('Signup restored. '+contactMessage(data.registration),'success');
       const next=draft.emailVerified&&draft.phoneVerified?'resumeName':draft.emailVerified?'resumeSendPhone':'resumeSendEmail';
       busy=false;controls();el(next).focus();
     }

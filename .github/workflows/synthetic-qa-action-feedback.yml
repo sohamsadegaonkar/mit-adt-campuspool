@@ -1,0 +1,43 @@
+name: Synthetic action feedback
+on:
+  pull_request:
+    branches:
+      - s1/qa-only-runtime-dec09
+    paths:
+      - '.github/workflows/synthetic-qa-action-feedback.yml'
+      - 'e2e/synthetic-qa-action-feedback.cjs'
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.head_ref == 's1/qa-action-feedback-dec15'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install isolated Chromium runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cp-pw" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/cp-pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build the exact synthetic preview runtime
+        run: docker build --file ops/qa-preview/Dockerfile --tag campuspool-qa-separate-recovery-fixture .
+      - name: Start isolated QA runtime on loopback and verify in Chromium
+        env:
+          CP_SIGNUP_ORIGIN: http://127.0.0.1:44180
+        run: |
+          docker run -d --rm --name campuspool-qa-separate-recovery-ci --network host --cap-drop=ALL --security-opt=no-new-privileges --entrypoint /usr/bin/env campuspool-qa-separate-recovery-fixture -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/17/bin HOME=/home/campusqa CP_QA_TEST_ONLY=YES CP_QA_PROFILE=local CP_QA_PORT=44180 /usr/bin/tini -- /bin/bash /app/ops/qa-preview/launch.sh
+          for n in $(seq 1 90); do
+            curl --noproxy '*' -fsS --connect-timeout 1 --max-time 2 "$CP_SIGNUP_ORIGIN/healthz" > "$RUNNER_TEMP/cp-health.json" 2>/dev/null && break
+            if ! docker inspect -f '{{.State.Running}}' campuspool-qa-separate-recovery-ci 2>/dev/null | grep -qx true; then exit 1; fi
+            sleep 1
+          done
+          node -e 'const h=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));if(h.qa!==true||h.syntheticOnly!==true)process.exit(1)' "$RUNNER_TEMP/cp-health.json"
+          NODE_PATH="$RUNNER_TEMP/cp-pw/node_modules" node e2e/synthetic-qa-action-feedback.cjs
+          NODE_PATH="$RUNNER_TEMP/cp-pw/node_modules" node e2e/synthetic-qa-editable-contacts-regression.cjs
+      - name: Stop disposable QA container
+        if: always()
+        run: |
+          docker logs --tail 12 campuspool-qa-separate-recovery-ci 2>/dev/null || true
+          docker stop -t 8 campuspool-qa-separate-recovery-ci 2>/dev/null || true
