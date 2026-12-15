@@ -28,11 +28,7 @@ async function preflight(ctx){
   assert.equal(response.status(),200,'verified synthetic HTTPS health');
   const info=await response.json();
   assert.ok(info.qa===true&&info.syntheticOnly===true,'host must be synthetic-only');
-  for(const [url,name] of [['/__qa/browser.js','ops/qa-preview/browser.js'],['/registration-ui.js','registration-ui.js']]){
-    const asset=await ctx.request.get(origin+url,opts);
-    assert.equal(asset.status(),200,'only exact HTTPS asset');
-    assert.equal(blob(await asset.body()),pins[name],'served reviewed blob '+name);
-  }
+  // The normal page initializes the fictional browser case. Verify exact asset bytes on the page's own requests below.
 }
 const id=(p,n)=>p.locator('#'+n);
 const auth=(name)=>origin+'/api/auth/'+name;
