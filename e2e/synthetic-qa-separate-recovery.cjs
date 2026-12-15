@@ -27,9 +27,12 @@ async function check(browser,mobile){
   const waitText=(id,text)=>p.waitForFunction(({id,text})=>document.getElementById(id)?.textContent?.includes(text),{id,text});
   let recoveryRequests=0;
   p.on('request',r=>{if(r.method()==='POST'&&r.url()===auth('registration-recovery-request'))recoveryRequests++;});
-  async function form(){
+  async function form(returning=false){
     assert.equal((await p.goto(origin+'/',{waitUntil:'domcontentloaded'})).status(),200);
-    await q('welcomeRegisterBtn').click();
+    if(returning){
+      await q('headerLoginBtn').click();
+      await q('tabAuthRegister').click();
+    }else await q('welcomeRegisterBtn').click();
     await q('resumeRecoveryOpen').waitFor({state:'visible'});
     await p.waitForFunction(()=>/^campuspoolqa-/.test(document.getElementById('resumeEmail')?.value||''));
     assert.equal(await q('resumeRecovery').isVisible(),false,'recovery fields do not appear in signup');
@@ -61,7 +64,7 @@ async function check(browser,mobile){
       // This is a test fixture, not a public cross-session recovery or security bypass.
       const forgot=await p.evaluate(async()=>{const r=await fetch('/__qa/forget-app-session',{method:'POST'});return r.ok;});
       assert.equal(forgot,true);
-      await form();
+      await form(true);
       await q('resumeRecoveryOpen').click();
       await q('resumeRecoveryTarget').fill(phone);
       await q('resumeRecoveryChannel').selectOption('sms');
@@ -75,7 +78,7 @@ async function check(browser,mobile){
     }else{
       const forgot=await p.evaluate(async()=>{const r=await fetch('/__qa/forget-app-session',{method:'POST'});return r.ok;});
       assert.equal(forgot,true);
-      await form();
+      await form(true);
     }
     await q('resumeRecoveryOpen').click();
     await q('resumeRecoveryChannel').selectOption(channel);
