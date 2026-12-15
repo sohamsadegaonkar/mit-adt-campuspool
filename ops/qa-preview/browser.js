@@ -184,6 +184,7 @@
       if(recoveryNotice?.textContent.startsWith('If that contact can be used')){
         const unavailable=codeUnavailable.has('recovery');
         if(unavailable)byId('resumeRecoveryCodeStep')?.classList.add('hidden');
+        recoveryNotice.dataset.tone=unavailable?'warning':'info';
         say(recoveryNotice,unavailable
           ?'No test code is available yet. If you just requested a verification code, wait a minute before trying recovery again. Use a contact already verified on an unfinished signup in this QA session. No message was sent.'
           :'Getting the test code ready. No message was sent.');
@@ -228,7 +229,11 @@
         if(error&&!error.classList.contains('hidden'))error.classList.add('hidden');
       }
       fill(destination.field,record.code);
-      if(group==='recovery')say(byId('resumeRecoveryNotice'),'Test code filled automatically. Choose Continue signup to restore your progress.');
+      if(group==='recovery'){
+        const notice=byId('resumeRecoveryNotice');
+        if(notice)notice.dataset.tone='success';
+        say(notice,'Test code filled automatically. Choose Continue signup to restore your progress.');
+      }
       say(status,'');
       if(verify)verify.click();
     }
@@ -402,6 +407,8 @@
     status=document.createElement('p');
     status.id='cpPreviewStatus';
     status.setAttribute('role','status');
+    status.setAttribute('aria-atomic','true');
+    status.classList.add('cp-action-notice');
     retry=button('Try again',getPerson);
     retry.hidden=true;
     note.append(privacy,storage,status,retry);
@@ -414,13 +421,7 @@
         if(id!=='backToStep1Btn')edited.clear();
       },true);
     }
-    byId('resumeRecoveryChannel')?.addEventListener('change',()=>{
-      clearCodes();
-      fill('resumeRecoveryCode','');
-      edited.delete('resumeRecoveryTarget');
-      fill('resumeRecoveryTarget','');
-      if(person)applyPerson();
-    });
+    byId('resumeRecoveryTarget')?.addEventListener('input',()=>clearCodes());
     form.addEventListener('click',e=>{
       if(!(e.target instanceof Element))return;
       const id=e.target.closest('button')?.id;
@@ -441,7 +442,9 @@
       if(left>0){
         e.preventDefault();
         e.stopImmediatePropagation();
-        say(id==='resumeRecoverySend'?byId('resumeRecoveryNotice'):status,'Please wait '+left+' seconds and try again.');
+        const notice=id==='resumeRecoverySend'?byId('resumeRecoveryNotice'):status;
+        if(notice)notice.dataset.tone='warning';
+        say(notice,'Please wait '+left+' seconds and try again.');
         return;
       }
       say(status,'');
