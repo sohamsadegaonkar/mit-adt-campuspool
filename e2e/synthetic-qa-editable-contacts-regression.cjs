@@ -61,7 +61,7 @@ async function signup(c,mobile){
     const a=document.getElementById('resumeEmail'),b=document.getElementById('resumePhone');
     return a&&!a.readOnly&&/^campuspoolqa-/.test(a.value)&&b&&!b.readOnly&&/^600000\d{4}$/.test(b.value);
   });
-  await p.getByText(/No texts or emails are sent/).waitFor({state:'visible'});
+  await p.locator('#authForm .cp-preview-note').getByText(/No texts or emails are sent/).waitFor({state:'visible'});
   const group=mobile?'Student':'Faculty / staff', handle=mobile?'qa-browser-student':'qa-browser-staff';
   const ending=mobile?'students.mituniversity.edu.in':'mituniversity.edu.in';
   const address=handle+'@'+ending, phoneBefore=mobile?'6000000184':'6000000212', number=mobile?'6000000191':phoneBefore;
