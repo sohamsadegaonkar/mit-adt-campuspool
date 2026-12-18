@@ -48,3 +48,10 @@ A guessed or known approved address may receive a rate-limited code, but cannot 
 - Branch: `s1/staging-approved-tester-sign-in`
 - Operator: [staging approved-tester runbook](../../staging-approved-testers.md)
 - Code: server, staging entry module, sign-out UI and staging isolation test.
+
+
+### December 18 — response privacy correction after S2 review
+
+S2 reviewed `e1d702d10587840a19aa2032d1ffdf4b86ace9cf` and requested eligibility-neutral responses for failed requests. The revised wrapper returns the same public request acknowledgement for approved and unapproved addresses regardless of provider outcome. An unsuccessful verification has one public error; only a successful existing OTP login returns success. The shared pre-auth/IP limits and existing PostgreSQL challenge controls remain in place. Internal operational events keep only the step and status, not identifiers, provider payloads or codes. Timing equivalence is not established by these policy tests.
+
+No-send tests now compare approved/unapproved responses across internal limit, provider error and exception paths. Confirm the exact-head staging isolation job, then S2 reviews the new revision. No browser or protected-staging rollout happened in this correction.
