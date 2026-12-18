@@ -1,5 +1,9 @@
 # CampusPool — current engineering status
 
+## December 18 staging access checkpoint
+
+Protected staging remains on `f5ca368d5cf93c958b7edc79f6063ab54e1f4339` with the shared password gate. Draft #103 proposes a default-off replacement. It is not deployed, and the real cross-device sign-in remains unverified.
+
 **Last independently checked:** 2026-11-03 (UTC). **GitHub baseline:** `main@0345b6aeff8631cbb2a55d09b9bb745ae4dbb93b`. This snapshot reflects the repository and reported deployment state before the agent-documentation PR; refresh SHA and dates when merging subsequent implementation work.
 
 **Overall:** secure backend foundations and PostGIS mobility matching are developed; production migration and student-facing launch are **NOT APPROVED**. A passing CI test is not evidence of a deployed feature.
