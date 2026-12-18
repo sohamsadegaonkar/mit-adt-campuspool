@@ -20,7 +20,7 @@ Prove ownership, one-use behavior, recovery and deletion in a disposable synthet
 
 ## Verification
 
-- **S2 acceptance oracle.** Three executable contract scenarios: a synchronized race in two independent processes and confirm one winner after both exit; reopen the database and rotate proof for the same tester/account/booking; perform maintenance with no tester read then count expired rows and test active vs expired contact reissue. Review exact CI output; do not infer a working hosted link.
+- **S2 acceptance oracle.** Five executable contract scenarios: a synchronized race in two independent processes and confirm one winner after both exit; reopen the database and rotate proof for the same tester/account/booking; perform maintenance with no tester read then count expired rows and test active vs expired contact reissue. Additionally, renew at a fixed time while the superseded grant and delivery are still valid, and show old-proof denial and replacement-proof access at that same time. Revoke another live grant through owner-bound server authority and inspect both grant and delivery row absence before the first inbox read, while the booking and active contact binding remain. Review exact CI output; do not infer a working hosted link.
 
 ## Next steps
 

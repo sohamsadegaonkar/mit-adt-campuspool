@@ -74,6 +74,20 @@ def read_fixture(db, inbox, proof, now):
     ).fetchone()
 
 
+def revoke_owned_proof(db, owner_id, proof):
+    """Represent an already authorized server operation for this exact owner."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "DELETE FROM grant_access WHERE owner_id=? AND digest=? RETURNING owner_id",
+            (owner_id, digest(proof)),
+        ).fetchone()
+        if row is None:
+            return False
+        db.execute("DELETE FROM delivery WHERE owner_id=?", (owner_id,))
+        return True
+
+
 def maintain(db, now):
     with db:
         for table in ("delivery", "grant_access", "ticket"):
@@ -150,6 +164,57 @@ class DurableContractTest(unittest.TestCase):
             self.assertEqual(read_fixture(reopened, inbox, new_proof, 26), ("fictional-message",))
             self.assertEqual(reopened.execute("SELECT id,status FROM booking WHERE owner_id=?", (new_owner,)).fetchone(),
                              ("ride-1", "reserved"))
+
+    def test_renew_immediately_replaces_a_still_valid_proof(self):
+        invite = self.issue()
+        with closing(connect(self.path)) as db:
+            owner, inbox, prior = consume(db, invite, "enroll", 0)
+            with db:
+                db.execute("UPDATE owner SET state='active' WHERE id=?", (owner,))
+                db.execute("INSERT INTO booking VALUES ('ride-1',?,'reserved')", (owner,))
+                db.execute("INSERT INTO delivery VALUES (?, 'fictional-message', 15)", (owner,))
+                renewal = issue_for_fixture(db, owner, "renew", 12)
+        with closing(connect(self.path)) as reopened:
+            now = 8
+            self.assertGreater(reopened.execute(
+                "SELECT expires FROM grant_access WHERE owner_id=?", (owner,)).fetchone()[0], now)
+            self.assertEqual(read_fixture(reopened, inbox, prior, now), ("fictional-message",))
+            same_owner, same_inbox, current = consume(reopened, renewal, "renew", now)
+            self.assertEqual((same_owner, same_inbox), (owner, inbox))
+            # Same clock, unchanged unexpired delivery: only the original proof changed.
+            self.assertIsNone(read_fixture(reopened, inbox, prior, now))
+            self.assertEqual(read_fixture(reopened, inbox, current, now), ("fictional-message",))
+            self.assertEqual(reopened.execute("SELECT id,status FROM booking WHERE owner_id=?",
+                                              (same_owner,)).fetchone(), ("ride-1", "reserved"))
+
+    def test_pre_expiry_revocation_deletes_without_a_tester_read(self):
+        invite = self.issue()
+        with closing(connect(self.path)) as db:
+            owner, inbox, proof = consume(db, invite, "enroll", 0)
+            with db:
+                db.execute("UPDATE owner SET state='active' WHERE id=?", (owner,))
+                db.execute("INSERT INTO delivery VALUES (?, 'fictional-message', 15)", (owner,))
+                db.execute("INSERT INTO booking VALUES ('ride-1',?,'reserved')", (owner,))
+            now = 8
+            self.assertGreater(db.execute("SELECT expires FROM grant_access WHERE owner_id=?", (owner,)).fetchone()[0], now)
+            self.assertGreater(db.execute("SELECT expires FROM delivery WHERE owner_id=?", (owner,)).fetchone()[0], now)
+            self.assertFalse(revoke_owned_proof(db, "other-owner", proof))
+            self.assertFalse(revoke_owned_proof(db, owner, "old-proof"))
+            self.assertEqual(db.execute("SELECT count(*) FROM delivery WHERE owner_id=?", (owner,)).fetchone(), (1,))
+            self.assertTrue(revoke_owned_proof(db, owner, proof))
+        with closing(connect(self.path)) as reopened:
+            # Inspect persisted row absence first, without a tester inbox read.
+            for table in ("grant_access", "delivery"):
+                self.assertEqual(reopened.execute("SELECT count(*) FROM " + table +
+                                                  " WHERE owner_id=?", (owner,)).fetchone(), (0,))
+            self.assertFalse(revoke_owned_proof(reopened, owner, proof))
+            self.assertIsNone(read_fixture(reopened, inbox, proof, now))
+            self.assertEqual(reopened.execute("SELECT email,state,inbox FROM owner WHERE id=?",
+                              (owner,)).fetchone(), ("qa-a@campuspool.test", "active", inbox))
+            self.assertEqual(reopened.execute("SELECT id,status FROM booking WHERE owner_id=?",
+                              (owner,)).fetchone(), ("ride-1", "reserved"))
+            with self.assertRaises(sqlite3.IntegrityError), reopened:
+                reopened.execute("INSERT INTO owner VALUES ('other','qa-a@campuspool.test','pending',30,NULL)")
 
     def test_maintenance_deletes_without_read_and_releases_only_unbound_contacts(self):
         invite = self.issue()
