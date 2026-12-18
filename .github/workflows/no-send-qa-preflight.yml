@@ -20,3 +20,4 @@ jobs:
         with:
           node-version: '22'
       - run: node --test test/qa-no-send/*.test.cjs
+      - run: python3 test/qa-no-send/durable_contract_test.py
