@@ -1,5 +1,9 @@
 # Architecture and engineering decision register
 
+## December 18 proposed decision: named tester admission
+
+Choose the existing verified-email flow with a server-side staging allowlist over public staging, a shareable bearer link, or a second shared password. Keep the staging password mode as the flag-off rollback, and keep production and synthetic preview unchanged. An authorized mailbox and verified existing staging profile remain necessary. Review and no-send integration verification are pending.
+
 **Updated:** 2026-11-03 UTC. Track observed/accepted implementation decisions separately from **proposals**. For significant changes, add a dated entry with problem, alternatives, evidence, decision owner, tradeoffs, test/rollback plan and links to tasks/PRs.
 
 | ID | Status | Decision | Rationale / evidence | Revisit when |

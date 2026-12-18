@@ -1,5 +1,9 @@
 # CampusPool — architecture map for incoming agents
 
+## December 18 proposed staging access boundary
+
+Draft #103 introduces `stage1-otp/tester-access.js`. When explicitly enabled on HTTPS staging, the signed-out surface is only a dedicated email sign-in page and two login endpoints. The server checks the verified profile against the configured list before serving app routes. Legacy Basic Auth remains the default and rollback. This does not change the deployed boundary.
+
 **Reviewed:** 2026-11-03 UTC; source `main@3ee1f4a12e98` plus a separate **unmerged** idempotency branch. This is a navigation/ownership map, not a release claim. Verify code and live configuration before acting.
 
 ## Runtime shape (today)

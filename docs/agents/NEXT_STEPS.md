@@ -1,5 +1,9 @@
 # CampusPool — prioritized next steps and ownership
 
+## December 18 staging access follow-up
+
+S2 reviews the exact draft #103 revision and its no-send CI before any isolated HTTPS browser exercise. See [task handoff](tasks/2026-12-18-staging-approved-testers.md). Staging rollout, real email and production are outside this draft.
+
 **Last prioritized:** 2026-11-03 UTC. **Baseline:** `main@0345b6aeff86`. Items are an actionable backlog, **not authorizations** to alter Render production, student data, SMS/email accounts or payment systems.
 
 | Priority | Work item | Current state | Next concrete action | Acceptance / evidence | Owner |
