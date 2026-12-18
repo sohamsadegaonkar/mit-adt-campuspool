@@ -115,11 +115,16 @@ jobs:
             }
             throw Error('App health check timed out');
           }
+          function within(promise,ms,message) {
+            let timer;
+            const limit=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(message)),ms);});
+            return Promise.race([promise,limit]).finally(()=>clearTimeout(timer));
+          }
           async function stopApp() {
             if(!child||child.exitCode!==null||child.signalCode)return;
             const done=once(child,'exit');
-            child.kill();
-            await done;
+            child.kill('SIGKILL');
+            await within(done,5000,'App process did not exit');
           }
           async function startHttpsFixture() {
             // Test-only connection to the app under test. It uses a randomly generated
@@ -236,9 +241,13 @@ jobs:
             step='sign out and restart with an active booking';
             await clickFor(passenger,'#headerLogoutBtn','/api/auth/logout',200);
             await read(passenger,'/api/auth/me',401);
-            await passenger.context().close();
+            console.log('PASS original passenger session signed out');
+            step='terminate the app';
             await stopApp();
+            console.log('PASS original app process exited');
+            step='restart app on retained database';
             const restartedPid=await startApp();
+            console.log('PASS replacement app process is healthy');
             assert.ok(pid!==restartedPid,'App process must change');
             assert.equal((await read(driver,'/api/my-rides')).rides.find(x=>x.id===rideId)?.seatsLeft,0);
             const signUpSend=receipts().find(x=>x.target===contacts[1].email);
@@ -266,9 +275,9 @@ jobs:
             console.error('Rehearsal step failed: '+step+'; '+e.name+'; '+String(e.message).split('\n')[0].slice(0,165));
             process.exitCode=1;
           }).finally(async()=>{
-            await browser?.close();
+            if(browser)await within(browser.close(),8000,'Browser cleanup timed out').catch(()=>{process.exitCode=1;});
             if(proxy){proxy.closeAllConnections();proxy.close();}
             await stopApp();
           });
           NODE
-          node "$tmp/rehearsal.cjs"
+          timeout -k 5s 200s node "$tmp/rehearsal.cjs"
