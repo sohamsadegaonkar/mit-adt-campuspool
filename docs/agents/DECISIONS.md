@@ -1,5 +1,10 @@
 # Architecture and engineering decision register
 
+## Dec 18 UTC · Proposed QA isolation path
+
+Prefer a separate no-send QA target with self-service, one-use private invitations and a private test inbox over changes to existing staging. Keep existing release configuration checks. A dedicated database/role, independent restore and provider/no-send evidence are required; no provider has been chosen. See [draft record](tasks/2026-12-18-qa-no-send-preflight.md).
+
+
 **Updated:** 2026-11-03 UTC. Track observed/accepted implementation decisions separately from **proposals**. For significant changes, add a dated entry with problem, alternatives, evidence, decision owner, tradeoffs, test/rollback plan and links to tasks/PRs.
 
 | ID | Status | Decision | Rationale / evidence | Revisit when |

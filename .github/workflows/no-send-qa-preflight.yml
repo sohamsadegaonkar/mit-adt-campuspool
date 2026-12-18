@@ -1,0 +1,21 @@
+name: No-send QA preflight
+on:
+  pull_request:
+    paths:
+      - 'scripts/check-no-send-qa-config.js'
+      - 'test/qa-no-send/config.test.cjs'
+      - '.github/workflows/no-send-qa-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  configuration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test test/qa-no-send/config.test.cjs

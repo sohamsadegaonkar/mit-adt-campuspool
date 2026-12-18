@@ -1,5 +1,10 @@
 # CampusPool — prioritized next steps and ownership
 
+## Dec 18 UTC · Next on the separate QA track
+
+S2 reviews the exact [preflight draft](tasks/2026-12-18-qa-no-send-preflight.md). Before any hosted request: build the separate private invite/inbox path, verify actual store identity, and test restart, access denial and rollback. No hosting or real delivery approved.
+
+
 **Last prioritized:** 2026-11-03 UTC. **Baseline:** `main@0345b6aeff86`. Items are an actionable backlog, **not authorizations** to alter Render production, student data, SMS/email accounts or payment systems.
 
 | Priority | Work item | Current state | Next concrete action | Acceptance / evidence | Owner |
