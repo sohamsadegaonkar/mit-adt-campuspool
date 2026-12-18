@@ -41,24 +41,45 @@ function createTesterAccess(env) {
     isLogin: (method, pathname) => method === 'POST' && (pathname === REQUEST || pathname === VERIFY),
     isEntry: (method, pathname) => (method === 'GET' || method === 'HEAD') && (pathname === '/' || pathname === '/index.html'),
     isSameOrigin: value => value === origin.origin,
-    async dispatch({ pathname, parseBody, sendJson, getProfile, forward }) {
+    async dispatch({
+      pathname, parseBody, sendJson, getProfile, forward,
+      report = diagnostic => console.warn(JSON.stringify(diagnostic))
+    }) {
       if (pathname !== REQUEST && pathname !== VERIFY) throw new Error('Unexpected tester access route');
+      // JSON framing errors are handled uniformly by the router, before eligibility.
       const body = await parseBody();
       const requesting = pathname === REQUEST;
       const email = normalizeEmail(requesting ? body.identifier : body.email);
-      const genericSend = (status, payload) => sendJson(status === 200 ? 200 : status, status === 200 ? GENERIC : payload);
       const deny = () => requesting
-        ? sendJson(200, GENERIC)
+        ? sendJson(200, { ...GENERIC })
         : sendJson(400, { success: false, error: 'INVALID_OR_EXPIRED_OTP', message: 'The code is invalid or expired.' });
       if (!approved(email) || (!requesting && body.isLoginFlow !== true)) return deny();
-      if (!requesting) {
-        const user = await getProfile(email);
-        if (user?.isVerified !== true || normalizeEmail(user.email) !== email) return deny();
+
+      let outcome;
+      try {
+        if (!requesting) {
+          const user = await getProfile(email);
+          if (user?.isVerified !== true || normalizeEmail(user.email) !== email) return deny();
+        }
+        // Preserve the upstream delivery and verification limits. Do not proxy any
+        // account-specific HTTP status, body, cooldown detail or failure to the public form.
+        await forward(
+          requesting ? { identifier: email } : { email, otp: body.otp, isLoginFlow: true },
+          (status, payload) => { outcome = { status, payload }; }
+        );
+      } catch {
+        report({ event: 'staging_tester_auth_upstream_failure', step: requesting ? 'request' : 'verify', status: 500 });
+        return deny();
       }
-      return forward(
-        requesting ? { identifier: email } : { email, otp: body.otp, isLoginFlow: true },
-        requesting ? genericSend : sendJson
-      );
+      if (!outcome || (requesting ? outcome.status !== 200 : outcome.status >= 500)) {
+        report({ event: 'staging_tester_auth_upstream_failure', step: requesting ? 'request' : 'verify',
+          status: Number.isInteger(outcome?.status) ? outcome.status : 500 });
+      }
+      if (!requesting && outcome?.status === 200 &&
+          outcome.payload?.success === true && outcome.payload?.isLogin === true) {
+        return sendJson(200, { success: true, isLogin: true });
+      }
+      return deny();
     }
   };
 }
@@ -103,7 +124,7 @@ form.addEventListener('submit', async event => {
     code.required = true;
     verify.hidden = edit.hidden = false;
     send.hidden = true;
-    status.textContent = 'If your email is approved, check your inbox for a code.';
+    status.textContent = 'If your email is approved, check your inbox for a code. If none arrives, ask your QA coordinator before retrying.';
     code.focus();
   } catch {
     status.textContent = 'Could not complete sign-in. Try again later.';
