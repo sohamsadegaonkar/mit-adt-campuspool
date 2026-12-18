@@ -157,7 +157,7 @@ jobs:
             const response=page.waitForResponse(r=>r.url()===origin+url&&r.request().method()==='POST',{timeout:12000});
             await page.locator(selector).click();
             const r=await response;
-            assert.equal(r.status(),status,url);
+            assert.equal(r.status(),status,url+' received HTTP '+r.status()+', expected '+status);
             return r.json();
           }
           async function read(page,url,status=200) {
@@ -175,7 +175,7 @@ jobs:
             await page.locator('#inputEmailOtp').fill(code('email',person.email,1));
             await clickFor(page,'#verifyEmailOtpBtn','/api/auth/send-phone-otp',200);
             await page.locator('#inputPhoneOtp').fill(code('sms',person.phone,1));
-            await clickFor(page,'#completeVerificationBtn','/api/auth/register',200);
+            await clickFor(page,'#completeVerificationBtn','/api/auth/register',201);
             await page.locator('#headerLogoutBtn').waitFor({state:'visible'});
             const info=await read(page,'/api/auth/me');
             assert.ok(info.user.id&&info.user.email===person.email&&info.user.isVerified);
