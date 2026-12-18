@@ -24,9 +24,16 @@ An invited QA tester can create their own account, reopen it on a clean phone or
 
 - Dec 18 UTC: owner approved a GitHub draft only. S1 prepared a non-wired preflight and synthetic GitHub Actions test; existing runtime unchanged.
 
-## Verification and next handoff
+## Plan
+
+Isolated config and in-memory lifecycle first; verify disposable durable state next. Keep hosted integration separate.
+
+## Verification
 
 - `node --test test/qa-no-send/config.test.cjs` covers pass and rejection cases. See the draft PR's exact check. This does not verify real TLS, network egress, access, migrations or backups.
+
+## Next steps
+
 - S2 reviews this exact diff: check that no entry point is wired and no checks of effective storage/egress are overstated. Next implementation is to bind independent runtime attestation and the private inbox/invite lifecycle, not remove a live gate.
 - Before any separate hosted decision: demonstrate approved origin with ordinary browser certificate trust, independent DB identity and grants, backup independently restored using fake records, and a disable/rollback path preserving the legacy environment. After authorized deployment (not here): compare exact hosted revision; verify prompt-free entry; two unique accounts on desktop and a physical phone; guest/private-read and nonowner-write denials; booking/restart/cancel and restored seat; captured no-off-origin delivery. If any prerequisite fails, do not share a tester URL.
 - Production impact: none. Rollback of this draft is to close it; it is not loaded by the app.
