@@ -91,6 +91,8 @@ if (IS_PRODUCTION && (!OTP_SECRET || OTP_SECRET.length < 32 || otpIsLeaked)) {
 const ALLOWED_CORS_ORIGINS = new Set((process.env.CORS_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean));
 const TRUSTED_PROXY_ADDRESSES = new Set((process.env.TRUSTED_PROXY_ADDRESSES || '').split(',').map(s => s.trim()).filter(Boolean));
 const STAGING_ONLY = process.env.APP_ENV === 'staging';
+const { createTesterAccess, sendTesterEntry } = require('./stage1-otp/tester-access');
+const testerAccess = createTesterAccess(process.env);
 const STAGING_BASIC_AUTH_PASSWORD = process.env.STAGING_BASIC_AUTH_PASSWORD || '';
 if (STAGING_ONLY && STAGING_BASIC_AUTH_PASSWORD.length < 20) {
   throw new Error('Staging requires a strong STAGING_BASIC_AUTH_PASSWORD (at least 20 characters)');
@@ -247,7 +249,16 @@ const server = http.createServer(async (req, res) => {
   const parsedUrl = url.parse(req.url, true);
   const pathname = parsedUrl.pathname || '/';
   const method = req.method.toUpperCase();
-  if (STAGING_ONLY && pathname !== '/healthz' && !validStagingBasicAuth(req.headers.authorization)) {
+  const testerLogin = testerAccess?.isLogin(method, pathname);
+  if (testerAccess && pathname !== '/healthz') {
+    if (!testerAccess.isCanonicalHost(req.headers.host) ||
+        ((req.headers.origin || testerLogin) && !testerAccess.isSameOrigin(req.headers.origin))) {
+      res.writeHead(403, { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Staging access restricted');
+    }
+    res.setHeader('Cache-Control', 'no-store');
+  }
+  if (STAGING_ONLY && !testerAccess && pathname !== '/healthz' && !validStagingBasicAuth(req.headers.authorization)) {
     res.writeHead(401, {
       'WWW-Authenticate': 'Basic realm="CampusPool staging", charset="UTF-8"',
       'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8'
@@ -491,6 +502,27 @@ const server = http.createServer(async (req, res) => {
   }
   const sessionToken = readSessionToken();
   const authenticatedUser = pgIdentity ? await pgIdentity.getSessionUser(sessionToken) : db.getSessionUser(sessionToken);
+  if (testerAccess && pathname !== '/healthz') {
+    if (testerLogin) {
+      // The same normal PostgreSQL login handler is reused, but no signup,
+      // recovery or phone delivery is available in this staging access mode.
+      return await testerAccess.dispatch({
+        pathname, parseBody, sendJson,
+        getProfile: email => pgIdentity.getProfileByIdentifier(email),
+        forward: (body, reply) => handlePgAuth({
+          pathname, method, parseBody: async () => body, sendJson: reply, db, setSessionCookie, getClientIp,
+          store: pgOtpStore, identity: pgIdentity, setPostgresCookie
+        })
+      });
+    }
+    if (!testerAccess.isApprovedSession(authenticatedUser)) {
+      if (testerAccess.isEntry(method, pathname)) return sendTesterEntry(res, method);
+      return sendJson(401, { success: false, error: 'STAGING_SIGN_IN_REQUIRED' });
+    }
+    if (pathname.startsWith('/api/auth/') && !['/api/auth/me','/api/auth/logout'].includes(pathname)) {
+      return sendJson(404, { success: false, error: 'NOT_FOUND' });
+    }
+  }
   // CSRF token is tied to a server-issued session, never persisted in a browser storage.
   function csrfForSession(token) {
     return crypto.createHmac('sha256', OTP_SECRET).update('csrf:v1:' + token).digest('hex');
@@ -602,7 +634,7 @@ const server = http.createServer(async (req, res) => {
       else db.revokeSession(token);
     }
     res.setHeader('Set-Cookie', 'cp_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0' + (IS_PRODUCTION ? '; Secure' : ''));
-    return sendJson(200, { success: true });
+    return sendJson(200, testerAccess ? { success: true, stagingTesterSignIn: true } : { success: true });
   }
   function isSelf(email) {
     return authenticatedUser && typeof email === 'string' && authenticatedUser.email.toLowerCase() === email.trim().toLowerCase();
@@ -1608,7 +1640,7 @@ const server = http.createServer(async (req, res) => {
 
   // Handle Conditional GET (If-None-Match -> HTTP 304 Not Modified)
   const clientEtag = req.headers['if-none-match'];
-  if (clientEtag && (clientEtag === cached.etag || clientEtag === `W/${cached.etag}`)) {
+  if (!testerAccess && clientEtag && (clientEtag === cached.etag || clientEtag === `W/${cached.etag}`)) {
     res.writeHead(304, {
       'ETag': cached.etag,
       'Cache-Control': cached.cacheControl,
@@ -1622,7 +1654,7 @@ const server = http.createServer(async (req, res) => {
     'Content-Length': cached.content.length,
     'ETag': cached.etag,
     'Last-Modified': cached.mtime,
-    'Cache-Control': cached.cacheControl,
+    'Cache-Control': testerAccess ? 'no-store' : cached.cacheControl,
     'X-Cache': 'HIT'
   });
   if (method === 'HEAD') return res.end();
