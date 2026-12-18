@@ -1899,6 +1899,10 @@
           try {
             const response = await apiFetch('/api/auth/logout', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
             if (!response.ok) throw new Error('Logout failed');
+            if ((await response.json()).stagingTesterSignIn === true) {
+              window.location.replace('/');
+              return;
+            }
           } catch (e) {
             showToast('Could not revoke your session. Try again online.', '⚠️');
             return;
