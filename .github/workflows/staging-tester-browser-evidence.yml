@@ -1,11 +1,13 @@
 name: CampusPool isolated tester sign-in browser evidence
 on:
-  push:
-    branches: [s1/staging-tester-browser-evidence-6016960]
+  pull_request:
+    branches: [s1/staging-approved-tester-sign-in]
+    paths: ['.github/workflows/staging-tester-browser-evidence.yml']
 permissions:
   contents: read
 jobs:
   browser:
+    if: github.head_ref == 's1/staging-tester-browser-evidence-6016960' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     services:
@@ -26,10 +28,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
       - name: Verify the exact submitted application source
         run: |
-          test "$(git diff HEAD^ HEAD --name-only)" = ".github/workflows/staging-tester-browser-evidence.yml"
-          test "$(git rev-parse HEAD^)" = "601696015159e71e4947ffca01db7cd3dfd2ae82"
+          test "$(git diff 601696015159e71e4947ffca01db7cd3dfd2ae82 HEAD --name-only)" = ".github/workflows/staging-tester-browser-evidence.yml"
+          git merge-base --is-ancestor 601696015159e71e4947ffca01db7cd3dfd2ae82 HEAD
           test ! -e .env.production
       - uses: actions/setup-node@v4
         with:
