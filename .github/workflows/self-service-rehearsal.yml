@@ -158,17 +158,17 @@ jobs:
             assert.equal(response.status(),200);
             assert.equal(response.headers()['www-authenticate'],undefined);
           }
-          async function clickFor(page,selector,url,status) {
+          async function clickFor(page,selector,url,status,readBody=true) {
             const response=page.waitForResponse(r=>r.url()===origin+url&&r.request().method()==='POST',{timeout:12000});
             await page.locator(selector).click();
             const r=await response;
             assert.equal(r.status(),status,url+' received HTTP '+r.status()+', expected '+status);
-            return r.json();
+            return readBody?within(r.json(),8000,'Timed out reading '+url):null;
           }
           async function read(page,url,status=200) {
             const r=await page.request.get(origin+url);
             assert.equal(r.status(),status,url.split('?')[0]);
-            return r.json();
+            return status>=400?null:within(r.json(),8000,'Timed out reading '+url.split('?')[0]);
           }
           async function signup(page,person) {
             await pageEntry(page);
@@ -239,7 +239,10 @@ jobs:
             assert.deepEqual((await read(driver,'/api/bookings')).bookings.map(x=>x.bookingId),[bookingId]);
             console.log('PASS two-user offer and booking via UI; guests and nonowners denied private readback');
             step='sign out and restart with an active booking';
-            await clickFor(passenger,'#headerLogoutBtn','/api/auth/logout',200);
+            await clickFor(passenger,'#headerLogoutBtn','/api/auth/logout',200,false);
+            console.log('PASS sign-out HTTP response');
+            step='verify original session was revoked';
+            await passenger.locator('#headerLoginBtn').waitFor({state:'visible'});
             await read(passenger,'/api/auth/me',401);
             console.log('PASS original passenger session signed out');
             step='terminate the app';
@@ -262,7 +265,7 @@ jobs:
             console.log('PASS independent mobile-emulated sign-in after real app restart; same account, active booking and reserved seat persisted');
             step='cancel and verify restored seat';
             phone.once('dialog',d=>d.accept());
-            await clickFor(phone,'.cancel-booking-btn[data-booking-id="'+bookingId+'"]','/api/bookings/cancel',200);
+            await clickFor(phone,'.cancel-booking-btn[data-booking-id="'+bookingId+'"]','/api/bookings/cancel',200,false);
             const post=(await read(phone,'/api/bookings')).bookings.find(x=>x.bookingId===bookingId);
             assert.ok(!post||String(post.status).toLowerCase()==='cancelled','Booking must be inactive after cancellation');
             assert.equal((await read(driver,'/api/my-rides')).rides.find(x=>x.id===rideId)?.seatsLeft,1);
