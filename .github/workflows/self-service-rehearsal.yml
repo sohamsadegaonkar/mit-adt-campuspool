@@ -1,0 +1,286 @@
+name: CampusPool self-service rehearsal (isolated)
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/self-service-rehearsal.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.head_ref == 's1/qa-self-service-rehearsal' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-disposable-only
+          POSTGRES_DB: campuspool_self_service_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d campuspool_self_service_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      OTP_DATABASE_URL: postgresql://postgres:ci-disposable-only@127.0.0.1:5432/campuspool_self_service_ci
+      PLAYWRIGHT_BROWSERS_PATH: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Verify unchanged application source and isolated runner
+        run: |
+          test "$(git diff f5ca368d5cf93c958b7edc79f6063ab54e1f4339 HEAD --name-only)" = ".github/workflows/self-service-rehearsal.yml"
+          git merge-base --is-ancestor f5ca368d5cf93c958b7edc79f6063ab54e1f4339 HEAD
+          test ! -e .env.production
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.2'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.56.1 leaflet@1.9.4
+      - run: npx playwright install --with-deps chromium
+      - name: Initialize fresh loopback-only PostGIS
+        run: |
+          node -e "const {Client}=require('pg');(async()=>{const c=new Client({connectionString:process.env.OTP_DATABASE_URL});await c.connect();try{await c.query('DROP EXTENSION IF EXISTS postgis CASCADE; CREATE SCHEMA IF NOT EXISTS extensions;')}finally{await c.end();}})().catch(()=>process.exit(1))"
+          node stage1-otp/migrate.js
+      - name: Run normal signup, booking, restart and cancellation without delivery
+        run: |
+          set -eu
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          export QA_SCRATCH="$tmp"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/key.pem" -out "$tmp/cert.pem" -days 1 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 >/dev/null 2>&1
+          cat > "$tmp/fake-delivery.cjs" <<'NODE'
+          'use strict';
+          const fs=require('node:fs'),path=require('node:path');
+          if(process.env.APP_ENV!=='staging'||process.env.QA_REHEARSAL!=='YES'||new URL(process.env.OTP_DATABASE_URL).hostname!=='127.0.0.1') throw Error('Not isolated');
+          const mail=require(path.join(process.cwd(),'stage1-otp/email-provider'));
+          const sms=require(path.join(process.cwd(),'sms-provider'));
+          globalThis.fetch=async()=>{throw Error('Outbound app fetch disabled');};
+          function capture(channel,target,code) {
+            const allowed=channel==='email'?JSON.parse(process.env.QA_EMAILS):JSON.parse(process.env.QA_PHONES);
+            if(!allowed.includes(target)||!/^\d{6}$/.test(code)) throw Error('Unexpected synthetic delivery');
+            fs.appendFileSync(process.env.QA_CAPTURE,JSON.stringify({channel,target,code,at:Date.now()})+'\n',{mode:0o600});
+            return {accepted:true,provider:'fake'};
+          }
+          mail.configured=()=>true;
+          mail.sendOtpEmail=async(target,code)=>capture('email',target,code);
+          sms.isConfigured=()=>true;
+          sms.sendOtpSms=async(target,code)=>capture('sms',target,code);
+          NODE
+          cat > "$tmp/rehearsal.cjs" <<'NODE'
+          'use strict';
+          const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path');
+          const https=require('node:https'), http=require('node:http'), crypto=require('node:crypto');
+          const {spawn}=require('node:child_process'), {once}=require('node:events');
+          const {setTimeout:sleep}=require('node:timers/promises');
+          const app=process.cwd(), tmp=process.env.QA_SCRATCH;
+          const {chromium,devices}=require(path.join(app,'node_modules/playwright'));
+          const db=process.env.OTP_DATABASE_URL;
+          assert.equal(db,'postgresql://postgres:ci-disposable-only@127.0.0.1:5432/campuspool_self_service_ci');
+          const origin='https://127.0.0.1:4443', backend='http://127.0.0.1:4188', captureFile=path.join(tmp,'test-codes.ndjson');
+          const password=crypto.randomBytes(30).toString('hex');
+          const contacts=[
+            {name:'Synthetic QA Driver',email:'qa-self-service-a@students.mituniversity.edu.in',phone:'9000000001'},
+            {name:'Synthetic QA Passenger',email:'qa-self-service-b@students.mituniversity.edu.in',phone:'9000000002'}
+          ];
+          const env={
+            PATH:process.env.PATH,HOME:tmp,NODE_ENV:'production',APP_ENV:'staging',
+            AUTH_OTP_BACKEND:'postgres',RIDES_BACKEND:'postgres',ENABLE_CLUSTER:'false',
+            PORT:'4188',OTP_DATABASE_URL:db,OTP_DB_SSL:'false',
+            OTP_SECRET:crypto.randomBytes(40).toString('hex'),OTP_HMAC_KEY:crypto.randomBytes(40).toString('hex'),
+            STAGING_BASIC_AUTH_PASSWORD:password,EMAIL_PROVIDER:'disabled',SMS_PROVIDER:'disabled',
+            DATABASE_PATH:path.join(tmp,'empty.sqlite'),QA_REHEARSAL:'YES',QA_CAPTURE:captureFile,
+            QA_EMAILS:JSON.stringify(contacts.map(x=>x.email)),QA_PHONES:JSON.stringify(contacts.map(x=>x.phone))
+          };
+          let child,proxy,browser,step='initialization';
+          function receipts() {
+            return fs.existsSync(captureFile)?fs.readFileSync(captureFile,'utf8').trim().split('\n').filter(Boolean).map(x=>JSON.parse(x)):[];
+          }
+          function code(channel,target,count) {
+            const list=receipts().filter(x=>x.channel===channel&&x.target===target);
+            assert.equal(list.length,count,'Unexpected number of isolated deliveries');
+            return list.at(-1).code;
+          }
+          async function startApp() {
+            child=spawn(process.execPath,['--require',path.join(tmp,'fake-delivery.cjs'),'server.js'],{cwd:app,env,stdio:['ignore','ignore','inherit']});
+            const pid=child.pid;
+            const until=Date.now()+25000;
+            while(Date.now()<until) {
+              if(child.exitCode!==null)throw Error('App did not start');
+              if(await fetch(backend+'/healthz',{signal:AbortSignal.timeout(800)}).then(r=>r.ok).catch(()=>false))return pid;
+              await sleep(200);
+            }
+            throw Error('App health check timed out');
+          }
+          function within(promise,ms,message) {
+            let timer;
+            const limit=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(message)),ms);});
+            return Promise.race([promise,limit]).finally(()=>clearTimeout(timer));
+          }
+          async function stopApp() {
+            if(!child||child.exitCode!==null||child.signalCode)return;
+            const done=once(child,'exit');
+            child.kill('SIGKILL');
+            await within(done,5000,'App process did not exit');
+          }
+          async function startHttpsFixture() {
+            // Test-only connection to the app under test. It uses a randomly generated
+            // fixture password, never hosted credentials. Application auth is unchanged.
+            const basic='Basic '+Buffer.from('staging:'+password).toString('base64');
+            proxy=https.createServer({
+              key:fs.readFileSync(path.join(tmp,'key.pem')),cert:fs.readFileSync(path.join(tmp,'cert.pem'))
+            },(req,res)=>{
+              if(req.headers.host!=='127.0.0.1:4443'){res.writeHead(403);res.end();return;}
+              const up=http.request({host:'127.0.0.1',port:4188,path:req.url,method:req.method,
+                headers:{...req.headers,authorization:basic}},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res);});
+              up.on('error',()=>{res.writeHead(502);res.end();});
+              req.pipe(up);
+            });
+            await new Promise((resolve,reject)=>{proxy.once('error',reject);proxy.listen(4443,'127.0.0.1',resolve);});
+          }
+          async function session(options={}) {
+            const context=await browser.newContext({...options,ignoreHTTPSErrors:true,serviceWorkers:'block'});
+            context.setDefaultTimeout(12000);
+            await context.route('**/*',r=>{
+              const url=new URL(r.request().url());
+              if(url.origin===origin)return r.continue();
+              if(url.origin==='https://unpkg.com'&&['/leaflet@1.9.4/dist/leaflet.css','/leaflet@1.9.4/dist/leaflet.js'].includes(url.pathname))
+                return r.fulfill({path:path.join(app,'node_modules',url.pathname.replace('leaflet@1.9.4','leaflet')),headers:{'Access-Control-Allow-Origin':'*'}});
+              return r.abort();
+            });
+            return context.newPage();
+          }
+          async function pageEntry(page) {
+            const response=await page.goto(origin,{waitUntil:'domcontentloaded'});
+            assert.equal(response.status(),200);
+            assert.equal(response.headers()['www-authenticate'],undefined);
+          }
+          async function clickFor(page,selector,url,status,readBody=true) {
+            const response=page.waitForResponse(r=>r.url()===origin+url&&r.request().method()==='POST',{timeout:12000});
+            await page.locator(selector).click();
+            const r=await response;
+            assert.equal(r.status(),status,url+' received HTTP '+r.status()+', expected '+status);
+            return readBody?within(r.json(),8000,'Timed out reading '+url):null;
+          }
+          async function read(page,url,status=200) {
+            const r=await page.request.get(origin+url);
+            assert.equal(r.status(),status,url.split('?')[0]);
+            return status>=400?null:within(r.json(),8000,'Timed out reading '+url.split('?')[0]);
+          }
+          async function signup(page,person) {
+            await pageEntry(page);
+            await page.locator('#welcomeRegisterBtn').click();
+            await page.locator('#inputStudentName').fill(person.name);
+            await page.locator('#inputStudentEmail').fill(person.email);
+            await page.locator('#inputStudentPhone').fill(person.phone);
+            await clickFor(page,'#proceedToEmailOtpBtn','/api/auth/send-email-otp',200);
+            await page.locator('#inputEmailOtp').fill(code('email',person.email,1));
+            await clickFor(page,'#verifyEmailOtpBtn','/api/auth/send-phone-otp',200);
+            await page.locator('#inputPhoneOtp').fill(code('sms',person.phone,1));
+            await clickFor(page,'#completeVerificationBtn','/api/auth/register',201);
+            await page.locator('#headerLogoutBtn').waitFor({state:'visible'});
+            const info=await read(page,'/api/auth/me');
+            assert.ok(info.user.id&&info.user.email===person.email&&info.user.isVerified);
+            return info.user.id;
+          }
+          async function login(page,person,id) {
+            await pageEntry(page);
+            await read(page,'/api/auth/me',401);
+            await page.locator('#welcomeExploreGuestBtn').click();
+            await page.locator('#headerLoginBtn').click();
+            await page.locator('#inputLoginIdentifier').fill(person.email);
+            await clickFor(page,'#proceedToLoginOtpBtn','/api/auth/login-request',200);
+            await page.locator('#inputEmailOtp').fill(code('email',person.email,2));
+            await clickFor(page,'#verifyEmailOtpBtn','/api/auth/verify-email-otp',200);
+            await page.locator('#headerLogoutBtn').waitFor({state:'visible'});
+            assert.ok((await read(page,'/api/auth/me')).user.id===id,'Stable identity differs');
+          }
+          (async()=>{
+            const pid=await startApp();
+            const direct=await fetch(backend+'/');
+            assert.equal(direct.status,401,'Existing upstream staging password gate must stay on');
+            await startHttpsFixture();
+            browser=await chromium.launch();
+            const guest=await session(), driver=await session(), passenger=await session();
+            step='guest isolation before signup';
+            await pageEntry(guest);
+            await read(guest,'/api/auth/me',401);
+            await read(guest,'/api/rides',401);
+            await read(guest,'/api/bookings',401);
+            step='driver signup';
+            const a=await signup(driver,contacts[0]);
+            step='passenger signup';
+            const b=await signup(passenger,contacts[1]);
+            assert.ok(a!==b);
+            assert.equal(receipts().length,4);
+            console.log('PASS two new distinct accounts through normal browser signup and both fake verification channels');
+            step='offer a ride';
+            await driver.locator('#tabOfferRide').click();
+            await driver.locator('#offerVehicleModel').fill('Synthetic QA vehicle');
+            await driver.locator('#offerDepartureTime').fill(new Date(Date.now()+86400000).toISOString());
+            const offer=await clickFor(driver,'#offerRideForm button[type=submit]','/api/rides',201);
+            const rideId=offer.ride.id;
+            assert.match(rideId,/^ride_[a-f0-9-]+$/);
+            step='book the seat';
+            await passenger.reload({waitUntil:'domcontentloaded'});
+            await passenger.locator('.book-seat-btn[data-ride-id="'+rideId+'"]').click();
+            const booked=await clickFor(passenger,'#confirmBookingBtn','/api/bookings',201);
+            const bookingId=booked.booking.bookingId;
+            assert.ok(bookingId);
+            assert.ok((await read(passenger,'/api/bookings')).bookings.some(x=>x.bookingId===bookingId));
+            assert.equal((await read(driver,'/api/my-rides')).rides.find(x=>x.id===rideId)?.seatsLeft,0);
+            await read(guest,'/api/rides',401);
+            await read(guest,'/api/bookings',401);
+            await read(driver,'/api/bookings?email='+encodeURIComponent(contacts[1].email),403);
+            await read(passenger,'/api/my-rides?email='+encodeURIComponent(contacts[0].email),403);
+            assert.deepEqual((await read(driver,'/api/bookings')).bookings.map(x=>x.bookingId),[bookingId]);
+            console.log('PASS two-user offer and booking via UI; guests and nonowners denied private readback');
+            step='sign out and restart with an active booking';
+            await clickFor(passenger,'#headerLogoutBtn','/api/auth/logout',200,false);
+            console.log('PASS sign-out HTTP response');
+            step='verify original session was revoked';
+            await passenger.locator('#headerLoginBtn').waitFor({state:'visible'});
+            await read(passenger,'/api/auth/me',401);
+            console.log('PASS original passenger session signed out');
+            step='terminate the app';
+            await stopApp();
+            console.log('PASS original app process exited');
+            step='restart app on retained database';
+            const restartedPid=await startApp();
+            console.log('PASS replacement app process is healthy');
+            assert.ok(pid!==restartedPid,'App process must change');
+            assert.equal((await read(driver,'/api/my-rides')).rides.find(x=>x.id===rideId)?.seatsLeft,0);
+            const signUpSend=receipts().find(x=>x.target===contacts[1].email);
+            await sleep(Math.max(0,signUpSend.at+62000-Date.now()));
+            step='fresh mobile-emulated sign-in and persisted booking';
+            const phone=await session(devices['Pixel 7']);
+            await login(phone,contacts[1],b);
+            const reopened=(await read(phone,'/api/bookings')).bookings.find(x=>x.bookingId===bookingId);
+            assert.ok(reopened,'The active booking must survive restart and login');
+            await phone.locator('#tabMyRides').click();
+            await phone.locator('.cancel-booking-btn[data-booking-id="'+bookingId+'"]').waitFor({state:'visible'});
+            console.log('PASS independent mobile-emulated sign-in after real app restart; same account, active booking and reserved seat persisted');
+            step='cancel and verify restored seat';
+            phone.once('dialog',d=>d.accept());
+            await clickFor(phone,'.cancel-booking-btn[data-booking-id="'+bookingId+'"]','/api/bookings/cancel',200,false);
+            const post=(await read(phone,'/api/bookings')).bookings.find(x=>x.bookingId===bookingId);
+            assert.ok(!post||String(post.status).toLowerCase()==='cancelled','Booking must be inactive after cancellation');
+            assert.equal((await read(driver,'/api/my-rides')).rides.find(x=>x.id===rideId)?.seatsLeft,1);
+            assert.equal((await read(phone,'/api/rides')).rides.find(x=>x.id===rideId)?.seatsLeft,1);
+            assert.equal(receipts().length,5);
+            console.log('PASS cancellation restored the seat for both users; five fake deliveries and no real messages');
+            console.log('SCOPE: loopback test fixture only; unchanged hosted password prompt, no production data or physical-phone claim');
+          })().catch(e=>{
+            // Never emit contact payloads, OTPs, cookies, or Playwright call logs.
+            console.error('Rehearsal step failed: '+step+'; '+e.name+'; '+String(e.message).split('\n')[0].slice(0,165));
+            process.exitCode=1;
+          }).finally(async()=>{
+            if(browser)await within(browser.close(),8000,'Browser cleanup timed out').catch(()=>{process.exitCode=1;});
+            if(proxy){proxy.closeAllConnections();proxy.close();}
+            await stopApp();
+          });
+          NODE
+          timeout -k 5s 200s node "$tmp/rehearsal.cjs"
