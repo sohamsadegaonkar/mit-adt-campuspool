@@ -1,0 +1,192 @@
+name: CampusPool isolated tester sign-in browser evidence
+on:
+  pull_request:
+    branches: [s1/staging-approved-tester-sign-in]
+    paths: ['.github/workflows/staging-tester-browser-evidence.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.head_ref == 's1/staging-tester-browser-evidence-6016960' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-disposable-only
+          POSTGRES_DB: campuspool_tester_browser
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d campuspool_tester_browser"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      OTP_DATABASE_URL: postgresql://postgres:ci-disposable-only@127.0.0.1:5432/campuspool_tester_browser
+      PLAYWRIGHT_BROWSERS_PATH: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Verify the exact submitted application source
+        run: |
+          test "$(git diff 601696015159e71e4947ffca01db7cd3dfd2ae82 HEAD --name-only)" = ".github/workflows/staging-tester-browser-evidence.yml"
+          git merge-base --is-ancestor 601696015159e71e4947ffca01db7cd3dfd2ae82 HEAD
+          test ! -e .env.production
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.2'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Initialize fresh loopback-only PostGIS
+        run: |
+          node -e "const {Client}=require('pg');(async()=>{const c=new Client({connectionString:process.env.OTP_DATABASE_URL});await c.connect();try{await c.query('DROP EXTENSION IF EXISTS postgis CASCADE; CREATE SCHEMA IF NOT EXISTS extensions;')}finally{await c.end();}})().catch(()=>process.exit(1))"
+          node stage1-otp/migrate.js
+      - name: Test the exact application over disposable HTTPS (fake email only)
+        run: |
+          set -eu
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          export QA_SCRATCH="$tmp"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/key.pem" -out "$tmp/cert.pem" -days 1 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 >/dev/null 2>&1
+          cat > "$tmp/fake-mail.cjs" <<'NODE'
+          'use strict';
+          const fs=require('node:fs');
+          const path=require('node:path');
+          if(process.env.APP_ENV!=='staging'||new URL(process.env.OTP_DATABASE_URL).hostname!=='127.0.0.1') throw Error('Not isolated');
+          const mail=require(path.join(process.cwd(),'stage1-otp/email-provider'));
+          globalThis.fetch=async()=>{throw Error('App network disabled in browser evidence');};
+          mail.configured=()=>true;
+          mail.sendOtpEmail=async(target,code)=>{
+            if(target!==process.env.STAGING_TESTER_EMAILS||!/^\d{6}$/.test(code)) throw Error('Unexpected test delivery');
+            fs.appendFileSync(process.env.QA_FAKE_MAIL, code+'\n',{mode:0o600});
+            return {accepted:true,provider:'fake'};
+          };
+          NODE
+          cat > "$tmp/evidence.cjs" <<'NODE'
+          'use strict';
+          const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict');
+          const https=require('node:https'), http=require('node:http'), crypto=require('node:crypto');
+          const {spawn}=require('node:child_process');
+          const {setTimeout:sleep}=require('node:timers/promises');
+          const app=process.cwd(), tmp=process.env.QA_SCRATCH;
+          const {chromium,devices}=require(path.join(app,'node_modules/playwright'));
+          const {Pool}=require(path.join(app,'node_modules/pg'));
+          const db=process.env.OTP_DATABASE_URL;
+          assert.equal(db,'postgresql://postgres:ci-disposable-only@127.0.0.1:5432/campuspool_tester_browser');
+          const date=()=>Date.now();
+          const email='synthetic-staging-browser-qa@students.mituniversity.edu.in';
+          const outsider='synthetic-unapproved-browser-qa@students.mituniversity.edu.in';
+          const fake=path.join(tmp,'capture');
+          const origin='https://127.0.0.1:4443', fallback='https://127.0.0.1:4444';
+          const children=[], proxies=[];
+          const codes=()=>fs.existsSync(fake)?fs.readFileSync(fake,'utf8').trim().split('\n'):[];
+          const pool=new Pool({connectionString:db,ssl:false});
+          let browser;
+          async function boot(httpsPort, appPort, mode) {
+            const env={
+              PATH:process.env.PATH, HOME:tmp, NODE_ENV:'production', APP_ENV:'staging',
+              AUTH_OTP_BACKEND:'postgres', RIDES_BACKEND:'sqlite', ENABLE_CLUSTER:'false',
+              PORT:String(appPort), OTP_DATABASE_URL:db, OTP_DB_SSL:'false',
+              OTP_SECRET:crypto.randomBytes(40).toString('hex'), OTP_HMAC_KEY:crypto.randomBytes(40).toString('hex'),
+              STAGING_BASIC_AUTH_PASSWORD:crypto.randomBytes(30).toString('hex'),
+              STAGING_TESTER_ACCESS:mode, STAGING_TESTER_ORIGIN:'https://127.0.0.1:'+httpsPort,
+              STAGING_TESTER_EMAILS:email, EMAIL_PROVIDER:'disabled', SMS_PROVIDER:'disabled',
+              DATABASE_PATH:path.join(tmp,mode+'.sqlite'), QA_FAKE_MAIL:fake
+            };
+            const child=spawn(process.execPath,['--require',path.join(tmp,'fake-mail.cjs'),'server.js'],{cwd:app,env,stdio:['ignore','ignore','inherit']});
+            children.push(child);
+            const end=date()+25000;
+            while(date()<end){
+              if(child.exitCode!==null)throw Error('Application did not start');
+              if(await fetch('http://127.0.0.1:'+appPort+'/healthz',{signal:AbortSignal.timeout(800)}).then(r=>r.ok).catch(()=>false))break;
+              await sleep(200);
+            }
+            if(date()>=end)throw Error('Health check did not become ready');
+            const proxy=https.createServer({key:fs.readFileSync(path.join(tmp,'key.pem')),cert:fs.readFileSync(path.join(tmp,'cert.pem'))},(req,res)=>{
+              const upstream=http.request({host:'127.0.0.1',port:appPort,path:req.url,method:req.method,headers:req.headers},r=>{
+                res.writeHead(r.statusCode,r.headers);
+                r.pipe(res);
+              });
+              upstream.on('error',()=>{res.writeHead(502);res.end();});
+              req.pipe(upstream);
+            });
+            proxies.push(proxy);
+            await new Promise((resolve,reject)=>{proxy.once('error',reject);proxy.listen(httpsPort,'127.0.0.1',resolve);});
+          }
+          async function context(options={}) {
+            const ctx=await browser.newContext({...options,ignoreHTTPSErrors:true});
+            await ctx.route('**/*',r=>[origin,fallback].includes(new URL(r.request().url()).origin)?r.continue():r.abort());
+            return ctx;
+          }
+          async function checkIdentity(page, expectedId) {
+            const me=await page.request.get(origin+'/api/auth/me');
+            assert.equal(me.status(),200,'Signed-in session is readable');
+            const data=await me.json();
+            assert.ok(data.user.id===expectedId,'Session belongs to the expected identity');
+            return data.csrfToken;
+          }
+          async function login(page, expectedId, count) {
+            await page.goto(origin,{waitUntil:'domcontentloaded'});
+            await page.getByLabel('Approved email').fill(email);
+            await page.getByRole('button',{name:'Send sign-in code'}).click();
+            await page.getByLabel('Sign-in code').waitFor();
+            assert.equal(codes().length,count,'One fake delivery per approved request');
+            await page.getByLabel('Sign-in code').fill(codes().at(-1));
+            const nav=page.waitForNavigation({waitUntil:'domcontentloaded'});
+            await page.getByRole('button',{name:'Sign in',exact:true}).click();
+            await nav;
+            await checkIdentity(page,expectedId);
+            const session=(await page.context().cookies(origin)).find(c=>c.name==='cp_session');
+            assert.ok(session?.secure && session.httpOnly && session.sameSite==='Lax','Secure session cookie');
+            await page.reload({waitUntil:'domcontentloaded'});
+            return checkIdentity(page,expectedId);
+          }
+          (async()=>{
+            const id=crypto.randomUUID();
+            await pool.query('INSERT INTO public.campus_users(id,name,email,phone,dept,is_verified) VALUES($1,$2,$3,$4,$5,true)',[id,'Synthetic Browser Tester',email,'9000000001','Synthetic QA']);
+            await boot(4443,4188,'approved-email');
+            await boot(4444,4189,'off');
+            browser=await chromium.launch();
+            const desktop=await context(), page=await desktop.newPage();
+            const entry=await page.goto(origin,{waitUntil:'domcontentloaded'});
+            assert.equal(entry.status(),200);
+            assert.equal(entry.headers()['www-authenticate'],undefined);
+            assert.equal((await page.request.get(origin+'/api/auth/me')).status(),401);
+            assert.equal((await page.request.get(fallback+'/')).status(),401);
+            assert.match((await page.request.get(fallback+'/')).headers()['www-authenticate'],/^Basic /);
+            console.log('PASS default Basic Auth retained; approved mode opens sign-in only');
+            const mobile=await context(devices['Pixel 7']), phone=await mobile.newPage();
+            await phone.goto(origin,{waitUntil:'domcontentloaded'});
+            await phone.getByLabel('Approved email').fill(outsider);
+            await phone.getByRole('button',{name:'Send sign-in code'}).click();
+            await phone.getByLabel('Sign-in code').waitFor();
+            assert.equal(codes().length,0);
+            assert.equal((await phone.request.get(origin+'/api/auth/me')).status(),401);
+            await phone.reload({waitUntil:'domcontentloaded'});
+            console.log('PASS forwarded link and unapproved email do not grant access or delivery');
+            const csrf=await login(page,id,1);
+            console.log('PASS desktop approved sign-in and reload with a secure session');
+            assert.equal((await phone.request.get(origin+'/api/auth/me')).status(),401);
+            await sleep(61000);
+            await login(phone,id,2);
+            console.log('PASS mobile Chromium emulation signs in to the same synthetic account and reloads');
+            const logout=await page.request.post(origin+'/api/auth/logout',{headers:{Origin:origin,'X-CSRF-Token':csrf},data:{}});
+            assert.equal(logout.status(),200);
+            await page.reload({waitUntil:'domcontentloaded'});
+            await page.getByLabel('Approved email').waitFor();
+            assert.equal((await page.request.get(origin+'/api/auth/me')).status(),401);
+            assert.equal(codes().length,2);
+            console.log('PASS sign-out revokes desktop access and returns to approved tester sign-in');
+            console.log('PASS fake delivery only; no real email or SMS');
+          })().catch(e=>{console.error(e.message);process.exitCode=1;}).finally(async()=>{
+            await browser?.close();
+            for(const proxy of proxies){proxy.closeAllConnections();proxy.close();}
+            for(const child of children)child.kill();
+            await pool.end();
+          });
+          NODE
+          node "$tmp/evidence.cjs"
