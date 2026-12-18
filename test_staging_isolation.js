@@ -137,3 +137,58 @@ test('staging entry is a non-cacheable sign-in form without accounts or secrets'
   sendTesterEntry(res,'HEAD');
   assert.equal(result.body,undefined);
 });
+
+
+test('request acknowledgements do not vary across operational outcomes',async()=>{
+  const gate=createTesterAccess(testSettings);
+  async function request(identifier,upstream) {
+    const diagnostics=[];
+    const response=await gate.dispatch({
+      pathname:'/api/auth/login-request',parseBody:async()=>({identifier}),
+      sendJson:(status,body)=>({status,body}),report:entry=>diagnostics.push(entry),
+      forward:(_,reply)=>{
+        if(upstream==='throw') throw new Error('private provider diagnostic');
+        reply(upstream,{message:'internal detail',retryAfter:900});
+      }
+    });
+    return {response,diagnostics};
+  }
+  const denied=await request('not-approved@example.invalid','throw');
+  const nominal=await request('tester@example.invalid',200);
+  assert.deepEqual(denied.response,nominal.response);
+  assert.deepEqual(denied.diagnostics,[]);
+  for(const upstream of [400,429,503,'throw']) {
+    const fault=await request('tester@example.invalid',upstream);
+    assert.deepEqual(fault.response,denied.response);
+    assert.deepEqual(fault.diagnostics,[{
+      event:'staging_tester_auth_upstream_failure',step:'request',
+      status:upstream==='throw'?500:upstream
+    }]);
+  }
+});
+
+test('unsuccessful verification returns one public response and preserves private diagnostics',async()=>{
+  const gate=createTesterAccess(testSettings);
+  async function verify(email,upstream) {
+    const diagnostics=[];
+    const response=await gate.dispatch({
+      pathname:'/api/auth/verify-email-otp',parseBody:async()=>({email,otp:'123456',isLoginFlow:true}),
+      sendJson:(status,body)=>({status,body}),report:entry=>diagnostics.push(entry),
+      getProfile:async()=>{ if(upstream==='lookup-failed')throw new Error('private diagnostic'); return {email,isVerified:true}; },
+      forward:(_,reply)=>{
+        if(upstream==='verify-failed')throw new Error('private diagnostic');
+        reply(upstream,{success:upstream===200,isLogin:upstream===200,user:{email},message:'internal detail'});
+      }
+    });
+    return {response,diagnostics};
+  }
+  const denied=await verify('not-approved@example.invalid',200);
+  for(const upstream of [400,429,503,'lookup-failed','verify-failed']) {
+    const fault=await verify('tester@example.invalid',upstream);
+    assert.deepEqual(fault.response,denied.response);
+    assert.equal(fault.diagnostics.length,[400,429].includes(upstream)?0:1);
+    for(const entry of fault.diagnostics) assert.deepEqual(Object.keys(entry).sort(),['event','status','step']);
+  }
+  assert.deepEqual((await verify('tester@example.invalid',200)).response,
+    {status:200,body:{success:true,isLogin:true}});
+});
