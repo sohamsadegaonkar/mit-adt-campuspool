@@ -3,7 +3,8 @@ on:
   pull_request:
     paths:
       - 'scripts/check-no-send-qa-config.js'
-      - 'test/qa-no-send/config.test.cjs'
+      - 'test/qa-no-send/**'
+      - 'ops/qa-no-send/**'
       - '.github/workflows/no-send-qa-preflight.yml'
 permissions:
   contents: read
@@ -18,4 +19,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test test/qa-no-send/config.test.cjs
+      - run: node --test test/qa-no-send/*.test.cjs
