@@ -231,7 +231,7 @@ jobs:
             await read(guest,'/api/bookings',401);
             await read(driver,'/api/bookings?email='+encodeURIComponent(contacts[1].email),403);
             await read(passenger,'/api/my-rides?email='+encodeURIComponent(contacts[0].email),403);
-            assert.equal((await read(driver,'/api/bookings')).bookings.length,0);
+            assert.deepEqual((await read(driver,'/api/bookings')).bookings.map(x=>x.bookingId),[bookingId]);
             console.log('PASS two-user offer and booking via UI; guests and nonowners denied private readback');
             step='sign out and restart with an active booking';
             await clickFor(passenger,'#headerLogoutBtn','/api/auth/logout',200);
