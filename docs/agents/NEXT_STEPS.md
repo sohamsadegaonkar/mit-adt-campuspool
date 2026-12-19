@@ -1,5 +1,18 @@
 # CampusPool — prioritized next steps and ownership
 
+## Dec 19 UTC · CI browser integration (draft)
+
+S1 verifies the exact [browser integration rehearsal](tasks/2026-12-19-qa-no-send-browser-integration.md) and hands it to S2. No hosted rollout is authorized.
+
+## Dec 19 UTC · Disposable PostgreSQL rehearsal
+
+S2 reviews the exact commit and CI evidence in the [PostgreSQL rehearsal](tasks/2026-12-19-qa-no-send-postgres-rehearsal.md). Any app integration or hosted test remains a separate decision.
+
+## Dec 18 UTC · Next on the separate QA track
+
+S2 reviews the exact [preflight draft](tasks/2026-12-18-qa-no-send-preflight.md). Before any hosted request: review the disposable durable contract, then design the verified PostgreSQL adapter and separate entry, verify actual store identity, and test restart, access denial and rollback. No hosting or real delivery approved.
+
+
 **Last prioritized:** 2026-11-03 UTC. **Baseline:** `main@0345b6aeff86`. Items are an actionable backlog, **not authorizations** to alter Render production, student data, SMS/email accounts or payment systems.
 
 | Priority | Work item | Current state | Next concrete action | Acceptance / evidence | Owner |

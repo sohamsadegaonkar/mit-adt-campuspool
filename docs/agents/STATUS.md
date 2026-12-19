@@ -1,5 +1,18 @@
 # CampusPool — current engineering status
 
+## Dec 19 UTC · CI browser integration (draft)
+
+The [private-inbox browser integration](tasks/2026-12-19-qa-no-send-browser-integration.md) is unmerged and test-only; it does not change the CampusPool app or any hosted service.
+
+## Dec 19 UTC · Disposable PostgreSQL rehearsal
+
+The S2-accepted SQLite reference remains unchanged. The [PostgreSQL rehearsal](tasks/2026-12-19-qa-no-send-postgres-rehearsal.md) adds an unmerged synthetic test harness for disposable GitHub CI only. No app wiring, provider or hosted changes.
+
+## Dec 18 UTC · Separate no-send QA (draft only)
+
+The [isolated rehearsal](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/50288027540/job/155110820136) passed and was reviewed. The [new source draft](tasks/2026-12-18-qa-no-send-preflight.md) adds a configuration preflight and isolated invite/inbox reference and disposable durability checks, not hosted signup or inbox access. Protected staging and production are unchanged.
+
+
 **Last independently checked:** 2026-11-03 (UTC). **GitHub baseline:** `main@0345b6aeff8631cbb2a55d09b9bb745ae4dbb93b`. This snapshot reflects the repository and reported deployment state before the agent-documentation PR; refresh SHA and dates when merging subsequent implementation work.
 
 **Overall:** secure backend foundations and PostGIS mobility matching are developed; production migration and student-facing launch are **NOT APPROVED**. A passing CI test is not evidence of a deployed feature.

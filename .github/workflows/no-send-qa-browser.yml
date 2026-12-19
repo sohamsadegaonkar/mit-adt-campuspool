@@ -1,0 +1,82 @@
+name: No-send QA browser integration rehearsal
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/no-send-qa-browser.yml'
+      - 'test/qa-no-send/**'
+permissions:
+  contents: read
+jobs:
+  isolated-browser:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 's1/qa-no-send-preflight'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      app-db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-disposable-only
+          POSTGRES_DB: campuspool_browser_ci
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d campuspool_browser_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      inbox-db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cp_fixture_bootstrap
+          POSTGRES_PASSWORD: local-fixture-only
+          POSTGRES_DB: cp_no_send_fixture_ci
+        ports: ['127.0.0.1:55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U cp_fixture_bootstrap -d cp_no_send_fixture_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact head and unchanged application source
+        env:
+          CANDIDATE: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          git rev-parse HEAD
+          git merge-base --is-ancestor f5ca368d5cf93c958b7edc79f6063ab54e1f4339 HEAD
+          git diff --name-only f5ca368d5cf93c958b7edc79f6063ab54e1f4339 HEAD | awk '
+            /^\.github\/workflows\/no-send-qa-(browser|postgres|preflight)\.yml$/ {next}
+            /^docs\/agents\// {next}
+            /^test\/qa-no-send\// {next}
+            /^(ops\/qa-no-send\/invite-inbox\.cjs|scripts\/check-no-send-qa-config\.js)$/ {next}
+            {print "Unexpected changed source: " $0; bad=1}
+            END {exit bad}'
+          test ! -e .env.production
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.2'
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --package-lock=false playwright@1.56.1 leaflet@1.9.4
+      - run: npx playwright install --with-deps chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: "0"
+      - name: Initialize app database on the disposable runner only
+        env:
+          OTP_DATABASE_URL: postgresql://postgres:ci-disposable-only@127.0.0.1:5432/campuspool_browser_ci
+        run: |
+          node -e "const {Client}=require('pg');(async()=>{const c=new Client({connectionString:process.env.OTP_DATABASE_URL});await c.connect();try{await c.query('DROP EXTENSION IF EXISTS postgis CASCADE; CREATE SCHEMA IF NOT EXISTS extensions;')}finally{await c.end();}})().catch(()=>process.exit(1))"
+          node stage1-otp/migrate.js
+      - name: Rehearse private fictional inboxes, signup, ride, restart and cancellation
+        env:
+          CP_FIXTURE_MODE: postgres-no-send
+          PLAYWRIGHT_BROWSERS_PATH: "0"
+        run: |
+          set -eu
+          QA_SCRATCH="$(mktemp -d)"
+          export QA_SCRATCH
+          trap 'rm -rf "$QA_SCRATCH"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$QA_SCRATCH/key.pem" -out "$QA_SCRATCH/cert.pem" -days 1 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 >/dev/null 2>&1
+          TZ=UTC timeout -k 5s 210s node test/qa-no-send/browser-journey.ci.cjs
