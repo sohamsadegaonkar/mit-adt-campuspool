@@ -1,5 +1,9 @@
 # CampusPool — prioritized next steps and ownership
 
+## Dec 19 UTC · CI browser integration (draft)
+
+S1 verifies the exact [browser integration rehearsal](tasks/2026-12-19-qa-no-send-browser-integration.md) and hands it to S2. No hosted rollout is authorized.
+
 ## Dec 19 UTC · Disposable PostgreSQL rehearsal
 
 S2 reviews the exact commit and CI evidence in the [PostgreSQL rehearsal](tasks/2026-12-19-qa-no-send-postgres-rehearsal.md). Any app integration or hosted test remains a separate decision.

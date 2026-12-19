@@ -133,7 +133,18 @@ async function issueRenewal(db, owner, now) {
 }
 
 async function deliver(db, inbox, channel, recipient, payload, now) {
-  if (!token(inbox) || !['email','sms'].includes(channel) || payload !== 'fictional-message') return false;
+  if (payload !== 'fictional-message') return false;
+  return storeDelivery(db, inbox, channel, recipient, payload, now);
+}
+
+// Used only by the isolated browser harness. The storage rehearsal keeps its fixed marker.
+async function deliverBrowserOtp(db, inbox, channel, recipient, payload, now) {
+  if (typeof payload !== 'string' || !/^\d{6}$/.test(payload)) return false;
+  return storeDelivery(db, inbox, channel, recipient, payload, now);
+}
+
+async function storeDelivery(db, inbox, channel, recipient, payload, now) {
+  if (!token(inbox) || !['email','sms'].includes(channel)) return false;
   return transaction(db, async () => {
     const { rows: [owner] } = await db.query(
       "SELECT id,email,phone FROM owner WHERE inbox=$1 AND (state='active' OR expires>$2) FOR UPDATE", [inbox, now]);
@@ -179,4 +190,4 @@ async function maintain(db, now) {
     await db.query("DELETE FROM owner WHERE state IN ('pending','enrolled') AND expires<=$1", [now]);
   });
 }
-module.exports = { boot, reserve, consume, issueRenewal, deliver, read, revoke, maintain };
+module.exports = { boot, reserve, consume, issueRenewal, deliver, deliverBrowserOtp, read, revoke, maintain };

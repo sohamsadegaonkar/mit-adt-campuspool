@@ -1,5 +1,9 @@
 # CampusPool — current engineering status
 
+## Dec 19 UTC · CI browser integration (draft)
+
+The [private-inbox browser integration](tasks/2026-12-19-qa-no-send-browser-integration.md) is unmerged and test-only; it does not change the CampusPool app or any hosted service.
+
 ## Dec 19 UTC · Disposable PostgreSQL rehearsal
 
 The S2-accepted SQLite reference remains unchanged. The [PostgreSQL rehearsal](tasks/2026-12-19-qa-no-send-postgres-rehearsal.md) adds an unmerged synthetic test harness for disposable GitHub CI only. No app wiring, provider or hosted changes.
