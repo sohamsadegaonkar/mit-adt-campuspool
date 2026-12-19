@@ -1,5 +1,9 @@
 # CampusPool — current engineering status
 
+## Dec 19 UTC · Disposable PostgreSQL rehearsal
+
+The S2-accepted SQLite reference remains unchanged. The [PostgreSQL rehearsal](tasks/2026-12-19-qa-no-send-postgres-rehearsal.md) adds an unmerged synthetic test harness for disposable GitHub CI only. No app wiring, provider or hosted changes.
+
 ## Dec 18 UTC · Separate no-send QA (draft only)
 
 The [isolated rehearsal](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/50288027540/job/155110820136) passed and was reviewed. The [new source draft](tasks/2026-12-18-qa-no-send-preflight.md) adds a configuration preflight and isolated invite/inbox reference and disposable durability checks, not hosted signup or inbox access. Protected staging and production are unchanged.

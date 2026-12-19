@@ -1,5 +1,9 @@
 # CampusPool — prioritized next steps and ownership
 
+## Dec 19 UTC · Disposable PostgreSQL rehearsal
+
+S2 reviews the exact commit and CI evidence in the [PostgreSQL rehearsal](tasks/2026-12-19-qa-no-send-postgres-rehearsal.md). Any app integration or hosted test remains a separate decision.
+
 ## Dec 18 UTC · Next on the separate QA track
 
 S2 reviews the exact [preflight draft](tasks/2026-12-18-qa-no-send-preflight.md). Before any hosted request: review the disposable durable contract, then design the verified PostgreSQL adapter and separate entry, verify actual store identity, and test restart, access denial and rollback. No hosting or real delivery approved.
