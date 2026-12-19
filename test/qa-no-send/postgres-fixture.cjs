@@ -16,7 +16,7 @@ const contact = (email, phone) => typeof email === 'string' && typeof phone === 
 function client(user, password) {
   return new Client({ host, port, database, user, password, ssl: false, connectionTimeoutMillis: 4000,
     statement_timeout: 4000, application_name: 'cp_synthetic_fixture_test',
-    options: '-c search_path=pg_catalog,cp_fixture' });
+    options: '-c search_path=cp_fixture,pg_catalog' });
 }
 
 async function transaction(db, run) {
