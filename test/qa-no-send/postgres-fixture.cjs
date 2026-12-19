@@ -60,7 +60,7 @@ async function boot(env = process.env) {
         "CREATE TABLE booking (id text PRIMARY KEY, owner_id bigint NOT NULL REFERENCES owner(id), status text NOT NULL);" +
         "GRANT SELECT ON fixture_marker TO cp_fixture_actor;" +
         "GRANT SELECT, INSERT, UPDATE, DELETE ON owner,ticket,proof,delivery,booking TO cp_fixture_actor;" +
-        "GRANT USAGE ON owner_id_seq TO cp_fixture_actor");
+        "GRANT USAGE ON SEQUENCE owner_id_seq TO cp_fixture_actor");
       await admin.query('INSERT INTO fixture_marker VALUES ($1)', [marker]);
     });
   } finally {
@@ -71,7 +71,7 @@ async function boot(env = process.env) {
     try {
       await db.connect();
       const { rows: [id] } = await db.query(
-        'SELECT current_database() AS db, current_user AS actor, value FROM fixture_marker');
+        'SELECT current_database() AS db, current_user AS actor, value FROM cp_fixture.fixture_marker');
       if (id?.db !== database || id.actor !== role || id.value !== marker) {
         throw new Error('FIXTURE_IDENTITY_MISMATCH');
       }
