@@ -43,4 +43,4 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$FIXTURE_HEAD"
           git rev-parse HEAD
-          node --test test/qa-no-send/postgres-contract.test.cjs
+          node --test test/qa-no-send/postgres-contract.ci.cjs

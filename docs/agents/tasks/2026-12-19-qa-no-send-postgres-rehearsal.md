@@ -24,7 +24,7 @@ Run the dedicated PR workflow. Verify its head and exact job; independently revi
 
 ## Verification
 
-The new job prints the tested commit and runs `node --test test/qa-no-send/postgres-contract.test.cjs`. Pending exact GitHub job result at commit creation. Reconnect here is a fresh database connection, not app restart, database restart/restore or physical-device verification. No verified hosted TLS, transport instrumentation, operator authentication endpoint or scheduler.
+The new job prints the tested commit and runs `node --test test/qa-no-send/postgres-contract.ci.cjs`. The first focused job passed all eight cases at `a5fe34618d6b49b33a0e2e8cc458ca4ccef002e3` ([job](https://github.com/sohamsadegaonkar/mit-adt-campuspool/actions/runs/50467088755/job/155719555557)), but naming the file `*.test.cjs` also pulled it into the no-database preflight. The dedicated runner suffix keeps the workflows separate; verify both on the final exact revision. Reconnect here is a fresh database connection, not app restart, database restart/restore or physical-device verification. No verified hosted TLS, transport instrumentation, operator authentication endpoint or scheduler.
 
 ## Next steps
 
