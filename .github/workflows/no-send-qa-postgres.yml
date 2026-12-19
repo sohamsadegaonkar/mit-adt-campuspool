@@ -1,0 +1,46 @@
+name: No-send QA PostgreSQL rehearsal
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/no-send-qa-postgres.yml'
+      - 'test/qa-no-send/postgres-*'
+permissions:
+  contents: read
+jobs:
+  disposable-postgres:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 's1/qa-no-send-preflight'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cp_fixture_bootstrap
+          POSTGRES_PASSWORD: local-fixture-only
+          POSTGRES_DB: cp_no_send_fixture_ci
+        ports:
+          - '127.0.0.1:55432:5432'
+        options: >-
+          --health-cmd "pg_isready -U cp_fixture_bootstrap -d cp_no_send_fixture_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.2'
+      - name: Install repository-locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run the exact synthetic storage rehearsal
+        env:
+          CP_FIXTURE_MODE: postgres-no-send
+          FIXTURE_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$FIXTURE_HEAD"
+          git rev-parse HEAD
+          node --test test/qa-no-send/postgres-contract.ci.cjs
